@@ -1,0 +1,67 @@
+# Deploy SmartLink to HDEV Panel on every push to main.
+# Setup (once):
+#   GitHub repo → Settings → Secrets and variables → Actions
+#   Add secret: HDEV_DEPLOY_TOKEN = (token from HDEV Deploys → Create token)
+# Optional secrets for a reliable CI build:
+#   NEXT_PUBLIC_SITE_URL = https://smartlink.rw
+#   DATABASE_URL = mysql://... (any valid-format URL; live DB is on the server)
+name: Deploy to HDEV Panel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        env:
+          NODE_ENV: production
+          NEXT_PUBLIC_SITE_URL: https://smartlink.rw
+          # Format-only URL for CI (live DB stays on HDEV Environment tab).
+          DATABASE_URL: mysql://ci:ci@127.0.0.1:3306/ci
+          ADMIN_SESSION_SECRET: ci-admin-session-secret-min-32-chars-xx
+          CUSTOMER_SESSION_SECRET: ci-customer-session-secret-min-32-xx
+        run: npm run build
+
+      - name: Package standalone build
+        run: |
+          mkdir -p out/.next
+          cp -r .next/standalone/. out/
+          rm -f out/.env out/.env.*
+          cp -r .next/static out/.next/static
+          if [ -d public ]; then cp -r public out/public; fi
+          # Keep Prisma schema for one-time `prisma db push` over SSH
+          mkdir -p out/backend
+          if [ -d backend/prisma ]; then cp -r backend/prisma out/backend/prisma; fi
+          tar -czf artifact.tar.gz -C out .
+          ls -lh artifact.tar.gz
+
+      - name: Upload to HDEV Panel
+        env:
+          HDEV_DEPLOY_TOKEN: ${{ secrets.HDEV_DEPLOY_TOKEN }}
+        run: |
+          if [ -z "$HDEV_DEPLOY_TOKEN" ]; then
+            echo "Missing GitHub secret HDEV_DEPLOY_TOKEN"
+            echo "HDEV Deploys → Create token → copy → GitHub Settings → Secrets → Actions"
+            exit 1
+          fi
+          curl --fail-with-body --retry 3 --retry-delay 5 \
+            -X POST "https://hosting.hdev.rw/api/deploy/cmxi5g2yi01en32jh4vq60oah" \
+            -H "Authorization: Bearer ${HDEV_DEPLOY_TOKEN}" \
+            -F "artifact=@artifact.tar.gz" \
+            -F "commitSha=${{ github.sha }}" \
+            -F "branch=${{ github.ref_name }}" \
+            -F "commitMessage=${{ github.event.head_commit.message || github.event_name }}"

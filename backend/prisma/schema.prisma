@@ -1,0 +1,281 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Customer {
+  id                 String            @id @default(cuid())
+  email              String            @unique
+  name               String
+  phone              String?
+  passwordHash       String
+  avatarUrl          String?           @db.VarChar(500)
+  emailVerified      Boolean           @default(false)
+  emailVerifyCode    String?           @db.VarChar(128)
+  emailVerifyExpires DateTime?
+  resetTokenHash     String?           @db.VarChar(128)
+  resetTokenExpires  DateTime?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  addresses          CustomerAddress[]
+  orders             Order[]
+
+  @@index([createdAt])
+  @@index([resetTokenHash])
+}
+
+model CustomerAddress {
+  id         String   @id @default(cuid())
+  customerId String
+  label      String
+  fullName   String
+  phone      String
+  line1      String
+  line2      String?  @db.Text
+  city       String
+  state      String
+  postalCode String
+  country    String   @default("Rwanda")
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([customerId, isDefault])
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  name        String
+  shortName   String
+  description String    @db.Text
+  icon        String
+  sortOrder   Int       @default(0)
+  products    Product[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Brand {
+  id        String    @id @default(cuid())
+  slug      String    @unique
+  name      String
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Product {
+  id          String      @id @default(cuid())
+  slug        String      @unique
+  name        String
+  description String      @db.Text
+  price       Int
+  compareAt   Int?
+  categoryId  String
+  brandId     String
+  image       String      @db.Text
+  images      Json
+  badge       String?
+  rating      Float       @default(0)
+  reviews     Int         @default(0)
+  likes       String      @default("0")
+  featured    Boolean     @default(false)
+  trending    Boolean     @default(false)
+  active      Boolean     @default(true)
+  specs       Json
+  category    Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  brand       Brand       @relation(fields: [brandId], references: [id], onDelete: Restrict)
+  orderItems  OrderItem[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([active, featured])
+  @@index([active, trending])
+}
+
+model PickupOffice {
+  id        String   @id @default(cuid())
+  name      String
+  address   String
+  city      String
+  hours     String
+  phone     String
+  note      String   @db.Text
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Order {
+  id                  String      @id
+  customerId          String?
+  method              String
+  status              String      @default("pending")
+  contactName         String
+  contactPhone        String
+  contactEmail        String?
+  contactNotes        String?     @db.Text
+  officeJson          Json?
+  addressJson         Json?
+  subtotal            Int
+  shipping            Int
+  total               Int
+  paymentProvider     String      @default("xentripay")
+  paymentMethod       String?
+  paymentStatus       String      @default("unpaid")
+  paymentSessionId    String?
+  paymentCustomerRef  String?
+  paymentRefid        String?
+  paymentAuthKey      String?
+  paymentGatewayUrl   String?     @db.Text
+  paymentMessage      String?     @db.Text
+  paidAt              DateTime?
+  items               OrderItem[]
+  customer            Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  @@index([customerId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([paymentCustomerRef])
+  @@index([paymentRefid])
+  @@index([paymentSessionId])
+  @@index([createdAt])
+}
+
+model Payout {
+  id                 String   @id @default(cuid())
+  customerReference  String   @unique
+  internalRef        String?
+  msisdn             String
+  phoneDisplay       String
+  registeredName     String?
+  amount             Int
+  txnCharge          Int?
+  currency           String   @default("RWF")
+  providerId         String
+  providerLabel      String?
+  status             String   @default("draft")
+  statusMessage      String?  @db.Text
+  narration          String?  @db.VarChar(120)
+  initiatedBy        String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([status])
+  @@index([msisdn])
+  @@index([createdAt])
+  @@index([internalRef])
+}
+
+model WebhookEvent {
+  id          String   @id
+  event       String
+  payload     Json
+  processedAt DateTime @default(now())
+
+  @@index([event])
+  @@index([processedAt])
+}
+
+model OrderItem {
+  id           String   @id @default(cuid())
+  orderId      String
+  productId    String?
+  productName  String
+  productSlug  String
+  productImage String   @db.Text
+  unitPrice    Int
+  quantity     Int
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product      Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+model Subscriber {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model InstallmentPhone {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  series    Int
+  price     Int
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active, sortOrder])
+  @@index([series])
+}
+
+model StoreSetting {
+  id                  String   @id @default("main")
+  name                String
+  shortName           String
+  tagline             String
+  email               String
+  phone1              String
+  phone2              String
+  location            String
+  addressLine         String
+  streetAddress       String
+  district            String
+  city                String
+  country             String
+  postalCode          String
+  hours               String
+  deliveryFee         Int      @default(14000)
+  freeDeliveryMinimum Int      @default(200000)
+  logoUrl             String   @default("/smartlink-logo.png") @db.VarChar(500)
+  faviconUrl          String   @default("/smartlink-logo.png") @db.VarChar(500)
+  bannerTitle         String   @default("International shopping") @db.VarChar(255)
+  bannerHint          String   @default("Same-day / next-day options in Kigali") @db.VarChar(500)
+  footerAbout         String   @default("Phones, laptops, and accessories in Kigali. Visit us near Makuza Plaza or shop online in RWF.") @db.VarChar(1000)
+  services            String   @default("Phones, Laptops, Accessories") @db.VarChar(500)
+  seoTitle            String   @default("Phones, Laptops & Accessories") @db.VarChar(255)
+  seoDescription      String   @default("Shop phones, laptops, and accessories in Rwanda and East Africa.") @db.VarChar(1000)
+  heroEyebrow         String   @default("Discover. Shop. Upgrade.") @db.VarChar(255)
+  heroTitleLead       String   @default("Latest Tech") @db.VarChar(255)
+  heroTitleAccent     String   @default("Gadgets") @db.VarChar(255)
+  heroDescription     String   @default("Explore cutting-edge gadgets that upgrade your lifestyle.") @db.VarChar(1000)
+  heroCtaLabel        String   @default("Shop now") @db.VarChar(120)
+  heroCtaHref         String   @default("/shop") @db.VarChar(255)
+  heroSecondaryCtaLabel String @default("Browse Collection") @db.VarChar(120)
+  heroSecondaryCtaHref  String @default("/shop") @db.VarChar(255)
+  heroBadge           String   @default("New Arrivals") @db.VarChar(120)
+  heroTrustText       String   @default("Fast Shipping") @db.VarChar(120)
+  heroTrustLabels     String   @default("RW, EAC, INT") @db.VarChar(120)
+  heroImage           String   @default("https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=80") @db.VarChar(500)
+  heroImageLeft       String   @default("https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?auto=format&fit=crop&w=500&q=80") @db.VarChar(500)
+  heroImageWatch      String   @default("https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=400&q=80") @db.VarChar(500)
+  heroImageEarbuds    String   @default("https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=400&q=80") @db.VarChar(500)
+  updatedAt           DateTime @updatedAt
+}
