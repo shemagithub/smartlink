@@ -1,6 +1,11 @@
 import "server-only";
 
-/** Live production host per XentriPay docs. Override only for test merchants. */
+/**
+ * XentriPay live API — Collections, Payouts, Checkout
+ * Base URL: https://xentripay.com
+ * Auth (docs): X-XENTRIPAY-KEY: YOUR_API_KEY
+ */
+
 const PRODUCTION_BASE = "https://xentripay.com";
 
 export type XentriPaymentMethod = "momo" | "cc";
@@ -24,6 +29,7 @@ export type CheckoutPayResponse = {
   success?: number;
   retcode?: number;
   message?: string;
+  url?: string | null;
 };
 
 export type CollectionStatus = {
@@ -35,9 +41,24 @@ export type CollectionStatus = {
   message?: string;
 };
 
+export type CollectionInitiateResponse = {
+  reply?: string;
+  url?: string | null;
+  success?: number;
+  authkey?: string;
+  tid?: string;
+  refid?: string;
+  retcode?: number;
+};
+
 function getBaseUrl() {
-  const configured = (process.env.XENTRIPAY_BASE_URL || PRODUCTION_BASE).replace(/\/$/, "");
-  // Prefer live unless explicitly pointed at the test host.
+  const configured = (
+    process.env.XENTRIPAY_API_BASE ||
+    process.env.XENTRIPAY_BASE_URL ||
+    PRODUCTION_BASE
+  )
+    .trim()
+    .replace(/\/$/, "");
   if (configured.includes("merchant.test.xentripay.com")) return configured;
   return PRODUCTION_BASE;
 }
@@ -56,6 +77,15 @@ export function isXentriPayConfigured() {
 
 export function getSiteUrl() {
   return (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, "");
+}
+
+/** Docs: details up to 20 characters, no colons. */
+export function sanitizePaymentDetails(input: string, fallback = "SmartLink order") {
+  const cleaned = String(input || "")
+    .replace(/:/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (cleaned || fallback).slice(0, 20);
 }
 
 function extractMessage(data: unknown, fallback: string) {
@@ -85,9 +115,8 @@ async function xentriRequest<T>(path: string, init?: RequestInit): Promise<T> {
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
-      // Current docs: Authorization Bearer only. Sending X-XENTRIPAY-KEY alongside
-      // can make checkout return 401 Unauthorized even with a valid key.
-      Authorization: `Bearer ${apiKey}`,
+      // PDF docs §2 Authentication — header name is required as shown.
+      "X-XENTRIPAY-KEY": apiKey,
       ...(init?.headers || {}),
     },
     cache: "no-store",
@@ -104,16 +133,15 @@ async function xentriRequest<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok || isGatewayFailure(data)) {
     const isAuth = response.status === 401 || response.status === 403;
     const authMessage =
-      "XentriPay rejected this server's API key (auth failed). In the XentriPay dashboard: confirm the key is active, and ask support to allowlist this host's outbound IP.";
+      "XentriPay auth failed. Confirm XENTRIPAY_API_KEY is the active live key from your dashboard.";
     const fallback = isAuth
       ? authMessage
       : `XentriPay request failed (${response.status || "gateway"}).`;
-    // Prefer our auth guidance over opaque gateway bodies like "Unauthorized".
     const gatewayMessage = extractMessage(data, fallback);
     const message =
-      isAuth && /^unauthorized$/i.test(gatewayMessage.trim())
+      isAuth && /^(unauthorized|forbidden)?$/i.test(gatewayMessage.trim())
         ? authMessage
-        : isAuth
+        : isAuth && gatewayMessage !== authMessage
           ? `${authMessage} (${gatewayMessage})`
           : gatewayMessage;
     console.error(`[xentripay] ${response.status} ${path} — ${message}`);
@@ -142,7 +170,7 @@ export async function createCheckoutSession(input: {
     }),
   });
 
-  if (!session?.id || !session?.checkoutUrl) {
+  if (!session?.id) {
     throw new Error("XentriPay did not return a checkout session.");
   }
 
@@ -157,7 +185,7 @@ export async function payCheckoutSession(
     cname: string;
     cnumber: string;
     msisdn: string;
-    details: string;
+    details?: string;
     pmethod: XentriPaymentMethod;
     gatewayRedirectUrl?: string;
     chargesIncluded?: boolean;
@@ -167,26 +195,30 @@ export async function payCheckoutSession(
     throw new Error("Missing XentriPay checkout session id.");
   }
 
-  // Docs: MoMo uses chargesIncluded; card requires gatewayRedirectUrl.
+  // PDF §6.2 — MoMo needs msisdn (2507…); card needs gatewayRedirectUrl.
   const body: Record<string, unknown> = {
     customerRef: input.customerRef,
     email: input.email,
     cname: input.cname,
-    cnumber: input.cnumber,
-    msisdn: input.msisdn,
-    details: input.details,
     currency: "RWF",
     pmethod: input.pmethod,
   };
 
+  if (input.details) {
+    body.details = sanitizePaymentDetails(input.details);
+  }
+
   if (input.pmethod === "momo") {
+    body.msisdn = input.msisdn;
+    body.cnumber = input.cnumber;
     body.chargesIncluded = input.chargesIncluded ?? true;
   } else {
     if (!input.gatewayRedirectUrl) {
       throw new Error("Card payments require a gateway redirect URL.");
     }
     body.gatewayRedirectUrl = input.gatewayRedirectUrl;
-    // Still allowed by docs; keep fee behaviour consistent when provided.
+    if (input.msisdn) body.msisdn = input.msisdn;
+    if (input.cnumber) body.cnumber = input.cnumber;
     if (typeof input.chargesIncluded === "boolean") {
       body.chargesIncluded = input.chargesIncluded;
     }
@@ -203,6 +235,55 @@ export async function payCheckoutSession(
   return normalizePayResponse(payment);
 }
 
+/** Direct collection initiate (PDF §3.1) — used as fallback when checkout pay fails. */
+export async function initiateCollection(input: {
+  email: string;
+  cname: string;
+  amount: number;
+  cnumber: string;
+  msisdn: string;
+  pmethod: XentriPaymentMethod;
+  customerRef: string;
+  chargesIncluded?: boolean;
+  redirecturl?: string;
+  returl?: string;
+  details?: string;
+}) {
+  const amount = Math.round(Number(input.amount));
+  if (!Number.isInteger(amount) || amount < 100) {
+    throw new Error("Amount must be a whole number of at least 100 RWF.");
+  }
+
+  const body: Record<string, unknown> = {
+    email: input.email,
+    cname: input.cname,
+    amount,
+    cnumber: input.cnumber,
+    msisdn: input.msisdn,
+    currency: "RWF",
+    pmethod: input.pmethod,
+    customerRef: input.customerRef,
+    chargesIncluded: input.chargesIncluded ?? true,
+  };
+
+  if (input.details) {
+    body.details = sanitizePaymentDetails(input.details);
+  }
+
+  if (input.pmethod === "cc") {
+    if (!input.redirecturl) {
+      throw new Error("Card payments require redirecturl.");
+    }
+    body.redirecturl = input.redirecturl;
+    if (input.returl) body.returl = input.returl;
+  }
+
+  return xentriRequest<CollectionInitiateResponse>("/api/collections/initiate", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 function normalizePayResponse(payment: CheckoutPayResponse): CheckoutPayResponse {
   const record = payment as CheckoutPayResponse & Record<string, unknown>;
   const refid =
@@ -211,13 +292,18 @@ function normalizePayResponse(payment: CheckoutPayResponse): CheckoutPayResponse
     (typeof record.reference === "string" && record.reference) ||
     undefined;
 
+  const gatewayUrl =
+    payment.gatewayUrl ||
+    (typeof payment.url === "string" ? payment.url : null) ||
+    null;
+
   return {
     ...payment,
     status: payment.status || "PENDING",
-    gatewayUrl: payment.gatewayUrl || null,
+    gatewayUrl,
     redirectTo: payment.redirectTo || null,
     refid: refid || payment.refid,
-    rid: payment.rid || (refid && refid.startsWith("Ref") ? refid : payment.rid),
+    rid: payment.rid || (refid && String(refid).startsWith("Ref") ? refid : payment.rid),
   };
 }
 
@@ -227,13 +313,13 @@ export async function getCollectionStatus(reference: string) {
   );
 }
 
-export async function getCheckoutSessionStatus(refid: string) {
+/** PDF §6.3 — use customerRef (session id does not work). */
+export async function getCheckoutSessionStatus(customerRef: string) {
   return xentriRequest<{ refid: string; status: string }>(
-    `/api/checkout/sessions/status/${encodeURIComponent(refid)}`,
+    `/api/checkout/sessions/status/${encodeURIComponent(customerRef)}`,
   );
 }
 
-/** Resolve provider refid shortly after pay so status polling is reliable. */
 export async function resolvePaymentRef(customerRef: string) {
   try {
     const status = await getCollectionStatus(customerRef);
@@ -248,10 +334,14 @@ export async function resolvePaymentRef(customerRef: string) {
 
 export function mapGatewayStatus(status: string | null | undefined) {
   const value = String(status || "").toUpperCase();
-  if (["SUCCESS", "SUCCESSFUL", "PAID", "COMPLETED"].includes(value)) {
+  if (["SUCCESS", "SUCCESSFUL", "SUCCEEDED", "PAID", "COMPLETED"].includes(value)) {
     return "paid" as const;
   }
-  if (["FAILED", "FAILURE", "DECLINED", "CANCELLED", "CANCELED", "REVERSED"].includes(value)) {
+  if (
+    ["FAILED", "FAILURE", "DECLINED", "CANCELLED", "CANCELED", "REVERSED", "NOT_FOUND"].includes(
+      value,
+    )
+  ) {
     return "failed" as const;
   }
   if (["PENDING", "CREATED", "AWAITING", "PROCESSING"].includes(value)) {
@@ -260,7 +350,6 @@ export function mapGatewayStatus(status: string | null | undefined) {
   return "awaiting_payment" as const;
 }
 
-/** Provider codes: https://www.xentripay.com/api-docs/provider-codes */
 export const PAYOUT_PROVIDERS = [
   { id: "63510", label: "MTN Mobile Money" },
   { id: "63514", label: "Airtel Money" },
@@ -294,16 +383,26 @@ export type PayoutResult = {
   txnCharge?: number;
   status: string;
   statusMessage?: string;
+  message?: string | null;
   internalRef: string;
   validatedAccountName?: string;
-  narration?: string;
+  narration?: string | null;
   createdAt?: string;
   updatedAt?: string;
 };
 
-export function guessPayoutProviderId(msisdn: string): PayoutProviderId {
-  const local = msisdn.replace(/\D/g, "").replace(/^250/, "");
-  // Common Rwanda prefixes: MTN 78/79, Airtel 72/73
+export type PayoutStatusResult = {
+  timestamp?: string;
+  message?: string;
+  data?: {
+    status?: string;
+    reference_number?: string;
+    amount?: string;
+  };
+};
+
+export function guessPayoutProviderId(msisdnOrLocal: string): PayoutProviderId {
+  const local = msisdnOrLocal.replace(/\D/g, "").replace(/^250/, "");
   if (local.startsWith("72") || local.startsWith("73")) return "63514";
   return "63510";
 }
@@ -314,7 +413,6 @@ export async function getBusinessWallet() {
   });
 }
 
-/** Soft wallet read for admin dashboards — never throws. */
 export async function tryGetBusinessWallet(): Promise<
   | { ok: true; wallet: WalletBalance }
   | { ok: false; error: string }
@@ -390,6 +488,7 @@ export async function listCollections(input?: {
   } satisfies CollectionsPage;
 }
 
+/** PDF §4.1 — accountNumber is 07XXXXXXXX for MoMo. */
 export async function validatePayoutAccount(input: {
   accountNumber: string;
   bankId: string;
@@ -401,7 +500,6 @@ export async function validatePayoutAccount(input: {
       body: JSON.stringify({
         accountNumber: input.accountNumber,
         bankId: input.bankId,
-        accountName: "",
       }),
     },
   );
@@ -411,6 +509,10 @@ export async function validatePayoutAccount(input: {
   };
 }
 
+/**
+ * PDF §4.2 — POST /api/payment-requests
+ * msisdn for MoMo is local 07XXXXXXXX (digits only).
+ */
 export async function initiatePayout(input: {
   customerReference: string;
   telecomProviderId: string;
@@ -425,45 +527,58 @@ export async function initiatePayout(input: {
     throw new Error("Payout amount must be a whole number of at least 1 RWF.");
   }
 
-  const payout = await xentriRequest<PayoutResult>(
-    "/api/payment-requests/single/initiate",
-    {
-      method: "POST",
-      body: JSON.stringify({
-        customerReference: input.customerReference,
-        telecomProviderId: input.telecomProviderId,
-        msisdn: input.msisdn,
-        name: input.name,
-        amount,
-        currency: input.currency || "RWF",
-        narration: (input.narration || "").slice(0, 120),
-      }),
-    },
-  );
+  const msisdn = String(input.msisdn || "").replace(/\D/g, "");
+  if (!msisdn) {
+    throw new Error("Invalid payout phone / account number.");
+  }
 
-  if (!payout?.internalRef) {
+  const body: Record<string, unknown> = {
+    customerReference: input.customerReference,
+    telecomProviderId: input.telecomProviderId,
+    msisdn,
+    name: input.name,
+    transactionType: "PAYOUT",
+    currency: input.currency || "RWF",
+    amount,
+  };
+
+  if (input.narration?.trim()) {
+    body.narration = input.narration.trim().slice(0, 120);
+  }
+
+  const payout = await xentriRequest<PayoutResult>("/api/payment-requests", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
+  if (!payout?.internalRef && !payout?.customerReference) {
     throw new Error("XentriPay did not return a payout reference.");
   }
 
-  return payout;
+  return {
+    ...payout,
+    internalRef: payout.internalRef || payout.customerReference,
+  };
 }
 
-export async function confirmPayout(input: {
-  internalRef: string;
-  email: string;
-  otpCode: string;
-}) {
-  const ref = encodeURIComponent(input.internalRef);
-  return xentriRequest<PayoutResult>(
-    `/api/payment-requests/single/confirm-otp?internalRef=${ref}`,
-    {
-      method: "POST",
-      body: JSON.stringify({
-        email: input.email,
-        otpCode: input.otpCode.trim(),
-      }),
-    },
+/** PDF §4.3 */
+export async function checkPayoutStatus(customerReference: string) {
+  const ref = encodeURIComponent(customerReference);
+  return xentriRequest<PayoutStatusResult>(
+    `/api/payment-requests/check-status?customerRef=${ref}`,
+    { method: "GET" },
   );
+}
+
+export function mapPayoutStatus(status: string | null | undefined) {
+  const value = String(status || "").toUpperCase();
+  if (["COMPLETED", "SUCCESS", "SUCCESSFUL", "PAID"].includes(value)) {
+    return "completed" as const;
+  }
+  if (["FAILED", "FAILURE", "REVERSED"].includes(value)) {
+    return value === "REVERSED" ? ("reversed" as const) : ("failed" as const);
+  }
+  return "pending" as const;
 }
 
 export function getPayoutOtpEmail() {

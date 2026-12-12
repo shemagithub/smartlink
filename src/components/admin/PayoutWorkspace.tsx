@@ -2,8 +2,8 @@
 
 import { useMemo, useState, useTransition } from "react";
 import {
-  confirmPayoutAction,
   initiatePayoutAction,
+  refreshPayoutStatusAction,
   validatePayoutRecipientAction,
 } from "@/app/actions/admin";
 import { AdminCard } from "@/components/admin/AdminShell";
@@ -15,7 +15,7 @@ const PROVIDERS = [
   { id: "63514", label: "Airtel Money" },
 ] as const;
 
-type Step = "form" | "review" | "otp" | "done";
+type Step = "form" | "review" | "pending" | "done";
 
 type Validated = {
   phoneDisplay: string;
@@ -36,8 +36,8 @@ type PendingPayout = {
   txnCharge: number | null;
   phoneDisplay: string;
   providerLabel: string;
+  status: string;
   statusMessage: string | null;
-  otpEmailHint: string;
 };
 
 type Completed = {
@@ -59,20 +59,19 @@ export function PayoutWorkspace({
   walletCurrency = "RWF",
   walletName,
   walletError,
-  otpEmailConfigured,
 }: {
   walletBalance?: number | null;
   walletCurrency?: string;
   walletName?: string | null;
   walletError?: string | null;
-  otpEmailConfigured: boolean;
+  /** @deprecated OTP is not part of the live payout API in the current docs. */
+  otpEmailConfigured?: boolean;
 }) {
   const [step, setStep] = useState<Step>("form");
   const [phone, setPhone] = useState("");
   const [amount, setAmount] = useState("");
   const [providerId, setProviderId] = useState<string>("63510");
   const [narration, setNarration] = useState("");
-  const [otp, setOtp] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [validated, setValidated] = useState<Validated | null>(null);
   const [pending, setPending] = useState<PendingPayout | null>(null);
@@ -87,7 +86,6 @@ export function PayoutWorkspace({
     setValidated(null);
     setPending(null);
     setCompleted(null);
-    setOtp("");
   }
 
   function onPhoneBlur() {
@@ -141,7 +139,8 @@ export function PayoutWorkspace({
           setError(result.error);
           return;
         }
-        setPending({
+
+        const nextPending: PendingPayout = {
           payoutId: result.payoutId,
           internalRef: result.internalRef,
           customerReference: result.customerReference,
@@ -150,37 +149,66 @@ export function PayoutWorkspace({
           txnCharge: result.txnCharge,
           phoneDisplay: result.phoneDisplay,
           providerLabel: result.providerLabel,
+          status: result.status,
           statusMessage: result.statusMessage || null,
-          otpEmailHint: result.otpEmailHint,
-        });
-        setStep("otp");
+        };
+
+        const finalish = ["completed", "failed", "reversed"].includes(
+          String(result.status || "").toLowerCase(),
+        );
+        if (finalish) {
+          setCompleted({
+            status: result.status,
+            statusMessage: result.statusMessage || null,
+            amount: result.amount,
+            phoneDisplay: result.phoneDisplay,
+            registeredName: result.registeredName,
+          });
+          setStep("done");
+          return;
+        }
+
+        setPending(nextPending);
+        setStep("pending");
       } catch {
         setError("Could not reach the server. Refresh, sign in again, then retry.");
       }
     });
   }
 
-  function confirmOtp() {
+  function refreshStatus() {
     if (!pending) return;
     setError(null);
     startTransition(async () => {
       try {
-        const result = await confirmPayoutAction({
+        const result = await refreshPayoutStatusAction({
           payoutId: pending.payoutId,
-          otpCode: otp,
         });
         if (!result.ok) {
           setError(result.error);
           return;
         }
-        setCompleted({
-          status: result.status,
-          statusMessage: result.statusMessage,
-          amount: result.amount,
-          phoneDisplay: result.phoneDisplay,
-          registeredName: result.registeredName,
-        });
-        setStep("done");
+
+        setPending((current) =>
+          current
+            ? {
+                ...current,
+                status: result.status,
+                statusMessage: result.statusMessage,
+              }
+            : current,
+        );
+
+        if (["completed", "failed", "reversed"].includes(result.status.toLowerCase())) {
+          setCompleted({
+            status: result.status,
+            statusMessage: result.statusMessage,
+            amount: result.amount,
+            phoneDisplay: result.phoneDisplay,
+            registeredName: result.registeredName,
+          });
+          setStep("done");
+        }
       } catch {
         setError("Could not reach the server. Refresh, sign in again, then retry.");
       }
@@ -199,21 +227,21 @@ export function PayoutWorkspace({
               Send MoMo payout
             </h2>
             <p className="mt-1 text-sm text-white/50">
-              Enter the number and amount, verify the registered name, then confirm with the OTP
-              emailed to your XentriPay account.
+              Validate the registered name, send the payout from your XentriPay wallet, then refresh
+              status until it completes.
             </p>
           </div>
           <ol className="flex flex-wrap gap-2 text-[11px] font-semibold uppercase tracking-wide">
             {[
               { id: "form", label: "1. Details" },
               { id: "review", label: "2. Name" },
-              { id: "otp", label: "3. OTP" },
+              { id: "pending", label: "3. Status" },
             ].map((item) => (
               <li
                 key={item.id}
                 className={cn(
                   "rounded-full px-2.5 py-1",
-                  step === item.id || (step === "done" && item.id === "otp")
+                  step === item.id || (step === "done" && item.id === "pending")
                     ? "bg-[#2f6fed] text-white"
                     : "bg-white/5 text-white/40",
                 )}
@@ -227,13 +255,6 @@ export function PayoutWorkspace({
         {error ? (
           <div className="mb-4 rounded-xl border border-red-400/30 bg-red-500/10 px-3 py-2.5 text-sm text-red-200">
             {error}
-          </div>
-        ) : null}
-
-        {!otpEmailConfigured ? (
-          <div className="mb-4 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2.5 text-sm text-amber-100">
-            Set <code className="text-amber-50">XENTRIPAY_PAYOUT_EMAIL</code> to the email that
-            receives XentriPay payout OTPs before confirming a transfer.
           </div>
         ) : null}
 
@@ -281,122 +302,87 @@ export function PayoutWorkspace({
               <input
                 value={narration}
                 onChange={(event) => setNarration(event.target.value.slice(0, 120))}
-                placeholder="Supplier payment"
+                placeholder="Supplier payout"
                 className="w-full rounded-xl border border-white/10 bg-[#111d31] px-3 py-2.5 text-sm text-white outline-none placeholder:text-white/30 focus:border-[#2f6fed]/70"
               />
             </label>
 
             <button
               type="button"
-              disabled={pendingUi || !phone.trim() || amountNumber < 1}
+              disabled={pendingUi || amountNumber < 1 || !phone.trim()}
               onClick={validateName}
-              className="rounded-xl bg-[#2f6fed] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#2563eb] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex w-full items-center justify-center rounded-xl bg-[#2f6fed] px-4 py-3 text-sm font-semibold text-white hover:bg-[#2563eb] disabled:opacity-50"
             >
-              {pendingUi ? "Checking…" : "Check registered name"}
+              {pendingUi ? "Validating…" : "Validate registered name"}
             </button>
           </div>
         ) : null}
 
         {step === "review" && validated ? (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-emerald-400/20 bg-emerald-500/10 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-200/80">
-                Registered name
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-white/70">
+              <p>
+                Registered name:{" "}
+                <strong className="text-white">{validated.registeredName}</strong>
               </p>
-              <p className="mt-1 font-display text-2xl font-bold text-white">
-                {validated.registeredName}
+              <p className="mt-2">
+                {validated.phoneDisplay} · {validated.providerLabel}
               </p>
-              <p className="mt-2 text-sm text-white/60">
-                Confirm this matches the person you intend to pay before continuing.
+              <p className="mt-2 text-white">
+                {formatPrice(validated.amount)} will leave your XentriPay wallet (plus fee).
               </p>
             </div>
-
-            <dl className="grid gap-3 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-white/40">Phone</dt>
-                <dd className="mt-0.5 font-medium text-white">{validated.phoneDisplay}</dd>
-              </div>
-              <div>
-                <dt className="text-white/40">Provider</dt>
-                <dd className="mt-0.5 font-medium text-white">{validated.providerLabel}</dd>
-              </div>
-              <div>
-                <dt className="text-white/40">Amount</dt>
-                <dd className="mt-0.5 font-medium text-white">{formatPrice(validated.amount)}</dd>
-              </div>
-              <div>
-                <dt className="text-white/40">Narration</dt>
-                <dd className="mt-0.5 font-medium text-white">{validated.narration || "—"}</dd>
-              </div>
-            </dl>
-
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
-                disabled={pendingUi}
-                onClick={() => {
-                  setStep("form");
-                  setValidated(null);
-                  setError(null);
-                }}
+                onClick={() => setStep("form")}
                 className="rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/10"
               >
-                Edit details
+                Back
               </button>
               <button
                 type="button"
                 disabled={pendingUi}
                 onClick={startPayout}
-                className="rounded-xl bg-[#2f6fed] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#2563eb] disabled:opacity-50"
+                className="inline-flex flex-1 items-center justify-center rounded-xl bg-[#2f6fed] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#2563eb] disabled:opacity-50"
               >
-                {pendingUi ? "Starting…" : "Confirm & send OTP"}
+                {pendingUi ? "Sending…" : "Send payout"}
               </button>
             </div>
           </div>
         ) : null}
 
-        {step === "otp" && pending ? (
+        {step === "pending" && pending ? (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm text-white/70">
+            <div className="rounded-xl border border-amber-400/20 bg-amber-500/10 p-4 text-sm text-amber-50">
               <p>
                 Payout pending for <strong className="text-white">{pending.registeredName}</strong> ·{" "}
-                {formatPrice(pending.amount)} to {pending.phoneDisplay}.
+                {formatPrice(pending.amount)}
+                {pending.txnCharge != null ? ` (+ fee ${formatPrice(pending.txnCharge)})` : ""}
               </p>
-              <p className="mt-2">
-                Enter the OTP emailed to <strong className="text-white">{pending.otpEmailHint}</strong>.
+              <p className="mt-2 text-white/70">
+                {pending.statusMessage || "Waiting for the mobile money provider."}
               </p>
-              {pending.txnCharge != null ? (
-                <p className="mt-2 text-white/45">Fee: {formatPrice(pending.txnCharge)}</p>
-              ) : null}
+              <p className="mt-2 font-mono text-xs text-white/40">
+                Ref {pending.customerReference}
+                {pending.internalRef ? ` · ${pending.internalRef}` : ""}
+              </p>
             </div>
-
-            <label className="block text-sm">
-              <span className="mb-1.5 block font-medium text-white/70">OTP code</span>
-              <input
-                value={otp}
-                onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 8))}
-                inputMode="numeric"
-                placeholder="482913"
-                className="w-full rounded-xl border border-white/10 bg-[#111d31] px-3 py-2.5 text-sm tracking-[0.3em] text-white outline-none placeholder:text-white/30 focus:border-[#2f6fed]/70"
-              />
-            </label>
-
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
                 disabled={pendingUi}
-                onClick={resetFlow}
-                className="rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/10"
+                onClick={refreshStatus}
+                className="inline-flex flex-1 items-center justify-center rounded-xl bg-[#2f6fed] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#2563eb] disabled:opacity-50"
               >
-                Cancel
+                {pendingUi ? "Checking…" : "Refresh status"}
               </button>
               <button
                 type="button"
-                disabled={pendingUi || otp.length < 4}
-                onClick={confirmOtp}
-                className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                onClick={resetFlow}
+                className="rounded-xl border border-white/10 bg-white/5 px-4 py-2.5 text-sm font-semibold text-white hover:bg-white/10"
               >
-                {pendingUi ? "Confirming…" : "Confirm payout"}
+                New payout
               </button>
             </div>
           </div>
@@ -404,24 +390,22 @@ export function PayoutWorkspace({
 
         {step === "done" && completed ? (
           <div className="space-y-4">
-            <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-200/80">
+            <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/10 p-4 text-sm text-emerald-50">
+              <p className="font-semibold text-white">
                 Payout {completed.status}
               </p>
-              <p className="mt-1 font-display text-2xl font-bold text-white">
-                {formatPrice(completed.amount)} sent
-              </p>
-              <p className="mt-2 text-sm text-white/65">
-                {completed.registeredName} · {completed.phoneDisplay}
+              <p className="mt-2">
+                {completed.registeredName || "Recipient"} · {completed.phoneDisplay} ·{" "}
+                {formatPrice(completed.amount)}
               </p>
               {completed.statusMessage ? (
-                <p className="mt-2 text-sm text-white/45">{completed.statusMessage}</p>
+                <p className="mt-2 text-white/60">{completed.statusMessage}</p>
               ) : null}
             </div>
             <button
               type="button"
               onClick={resetFlow}
-              className="rounded-xl bg-[#2f6fed] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#2563eb]"
+              className="inline-flex w-full items-center justify-center rounded-xl bg-[#2f6fed] px-4 py-3 text-sm font-semibold text-white hover:bg-[#2563eb]"
             >
               New payout
             </button>
@@ -429,38 +413,28 @@ export function PayoutWorkspace({
         ) : null}
       </AdminCard>
 
-      <div className="space-y-5">
-        <AdminCard>
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/40">
-            Wallet
-          </p>
-          <p className="mt-2 font-display text-3xl font-bold text-white">
-            {typeof walletBalance === "number"
-              ? formatPrice(walletBalance)
-              : "—"}
-          </p>
-          <p className="mt-1 text-sm text-white/50">
-            {walletName || "XentriPay business wallet"} · {walletCurrency}
-          </p>
-          {walletError ? (
-            <p className="mt-3 text-sm text-amber-200/90">{walletError}</p>
-          ) : (
-            <p className="mt-3 text-sm text-white/40">
-              Available balance that can be withdrawn to MoMo.
+      <AdminCard>
+        <h3 className="font-display text-lg font-bold text-white">Wallet</h3>
+        {walletError ? (
+          <p className="mt-3 text-sm text-amber-100">{walletError}</p>
+        ) : (
+          <div className="mt-3">
+            <p className="text-3xl font-bold text-white">
+              {walletBalance == null
+                ? "—"
+                : `${walletCurrency} ${walletBalance.toLocaleString("en-RW")}`}
             </p>
-          )}
-        </AdminCard>
-
-        <AdminCard>
-          <p className="text-sm font-semibold text-white">How it works</p>
-          <ol className="mt-3 list-decimal space-y-2 pl-4 text-sm text-white/55">
-            <li>Enter the recipient phone number and amount.</li>
-            <li>We look up the name registered on that MoMo account.</li>
-            <li>You confirm the name, then XentriPay emails an OTP.</li>
-            <li>Enter the OTP to release the payout from your wallet.</li>
-          </ol>
-        </AdminCard>
-      </div>
+            {walletName ? (
+              <p className="mt-1 text-sm text-white/45">{walletName}</p>
+            ) : null}
+          </div>
+        )}
+        <ul className="mt-5 space-y-2 text-sm text-white/50">
+          <li>1. Validate the MoMo registered name (MTN 63510 / Airtel 63514).</li>
+          <li>2. Send the payout — wallet must cover amount + fee.</li>
+          <li>3. Refresh status until completed, failed, or reversed.</li>
+        </ul>
+      </AdminCard>
     </div>
   );
 }

@@ -13,9 +13,11 @@ import {
   getCheckoutSessionStatus,
   getCollectionStatus,
   getSiteUrl,
+  initiateCollection,
   mapGatewayStatus,
   payCheckoutSession,
   resolvePaymentRef,
+  sanitizePaymentDetails,
   type XentriPaymentMethod,
 } from "@backend/lib/xentripay";
 
@@ -238,21 +240,22 @@ export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
     },
   });
 
+  const details = sanitizePaymentDetails(`Order ${customerRef}`);
+
   try {
-    // Step 2 — pay session with MoMo prompt or card gateway.
+    // Step 2 — pay checkout session (PDF §6.2).
     const payment = await payCheckoutSession(session.id, {
       customerRef,
       email,
       cname: input.contactName.trim(),
       cnumber: phone.cnumber,
       msisdn: phone.msisdn,
-      details: `SmartLink order ${customerRef}`,
+      details,
       pmethod: input.paymentMethod,
       gatewayRedirectUrl,
       chargesIncluded: true,
     });
 
-    // Docs: status check uses customerRef or refid — capture refid when available.
     let refid = payment.refid || payment.rid || null;
     if (!refid) {
       const resolved = await resolvePaymentRef(customerRef);
@@ -262,7 +265,7 @@ export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
     const paymentStatus = mapGatewayStatus(payment.status);
     const gatewayUrl =
       input.paymentMethod === "cc"
-        ? payment.gatewayUrl || session.checkoutUrl
+        ? payment.gatewayUrl || session.checkoutUrl || null
         : payment.gatewayUrl || null;
 
     const updated = await prisma.order.update({
@@ -271,7 +274,7 @@ export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
         paymentStatus,
         paymentRefid: refid,
         paymentAuthKey: payment.authkey || null,
-        paymentGatewayUrl: gatewayUrl || session.checkoutUrl,
+        paymentGatewayUrl: gatewayUrl || session.checkoutUrl || null,
         paymentMessage:
           payment.reply ||
           (input.paymentMethod === "momo"
@@ -289,40 +292,100 @@ export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
       order: updated,
       session,
       payment,
-      checkoutUrl: session.checkoutUrl,
+      checkoutUrl: session.checkoutUrl || null,
       gatewayUrl,
       redirectTo: payment.redirectTo || null,
     };
-  } catch (error) {
-    // Fallback: send shopper to XentriPay hosted checkout for the same session.
-    await prisma.order.update({
-      where: { id: order.id },
-      data: {
-        paymentStatus: "awaiting_payment",
-        paymentGatewayUrl: session.checkoutUrl,
-        paymentMessage:
-          error instanceof Error
-            ? `${error.message}. Complete payment on the hosted checkout page.`
-            : "Complete payment on the hosted checkout page.",
-      },
-    });
+  } catch (checkoutError) {
+    // Fallback: direct collection initiate (PDF §3.1).
+    try {
+      const collection = await initiateCollection({
+        email,
+        cname: input.contactName.trim(),
+        amount: total,
+        cnumber: phone.cnumber,
+        msisdn: phone.msisdn,
+        pmethod: input.paymentMethod,
+        customerRef,
+        chargesIncluded: true,
+        redirecturl: gatewayRedirectUrl,
+        returl: customerFinalUrl,
+        details,
+      });
 
-    const fallbackOrder = await prisma.order.findUniqueOrThrow({
-      where: { id: order.id },
-      include: { items: true },
-    });
-    void notifyOrderEmails(fallbackOrder, false);
+      const paymentStatus = mapGatewayStatus(
+        collection.success === 1 || collection.retcode === 0 ? "PENDING" : "FAILED",
+      );
+      const gatewayUrl =
+        input.paymentMethod === "cc" ? collection.url || session.checkoutUrl || null : null;
 
-    return {
-      order: fallbackOrder,
-      session,
-      payment: null,
-      checkoutUrl: session.checkoutUrl,
-      gatewayUrl: session.checkoutUrl,
-      redirectTo: null,
-      fallbackHosted: true as const,
-      error: error instanceof Error ? error.message : "Payment initiation failed.",
-    };
+      const updated = await prisma.order.update({
+        where: { id: order.id },
+        data: {
+          paymentStatus,
+          paymentRefid: collection.refid || null,
+          paymentAuthKey: collection.authkey || null,
+          paymentGatewayUrl: gatewayUrl || session.checkoutUrl || null,
+          paymentMessage:
+            collection.reply ||
+            (input.paymentMethod === "momo"
+              ? "Approve the MoMo prompt on your phone (dial *182*7*1# if needed)."
+              : "Continue on the secure card page."),
+          status: "pending",
+          paidAt: null,
+        },
+        include: { items: true },
+      });
+
+      void notifyOrderEmails(updated, false);
+
+      return {
+        order: updated,
+        session,
+        payment: collection,
+        checkoutUrl: session.checkoutUrl || null,
+        gatewayUrl,
+        redirectTo: null,
+        fallbackCollection: true as const,
+      };
+    } catch (collectionError) {
+      const message =
+        collectionError instanceof Error
+          ? collectionError.message
+          : checkoutError instanceof Error
+            ? checkoutError.message
+            : "Payment initiation failed.";
+
+      await prisma.order.update({
+        where: { id: order.id },
+        data: {
+          paymentStatus: "awaiting_payment",
+          paymentGatewayUrl: session.checkoutUrl || null,
+          paymentMessage: `${message}. You can retry checkout or use the hosted payment page.`,
+        },
+      });
+
+      const fallbackOrder = await prisma.order.findUniqueOrThrow({
+        where: { id: order.id },
+        include: { items: true },
+      });
+      void notifyOrderEmails(fallbackOrder, false);
+
+      if (session.checkoutUrl) {
+        return {
+          order: fallbackOrder,
+          session,
+          payment: null,
+          checkoutUrl: session.checkoutUrl,
+          gatewayUrl: session.checkoutUrl,
+          redirectTo: null,
+          fallbackHosted: true as const,
+          error: message,
+        };
+      }
+
+      throw new Error(message);
+    }
   }
 }
 

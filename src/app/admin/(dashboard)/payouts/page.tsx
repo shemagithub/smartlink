@@ -3,7 +3,6 @@ import { PayoutWorkspace } from "@/components/admin/PayoutWorkspace";
 import { getPrisma } from "@backend/lib/db";
 import { formatDate, formatRwf } from "@backend/lib/format";
 import {
-  getPayoutOtpEmail,
   isXentriPayConfigured,
   tryGetBusinessWallet,
 } from "@backend/lib/xentripay";
@@ -60,7 +59,6 @@ export default async function AdminPayoutsPage() {
         walletCurrency={walletCurrency}
         walletName={walletName}
         walletError={walletError}
-        otpEmailConfigured={Boolean(getPayoutOtpEmail())}
       />
 
       <div className="mt-6">

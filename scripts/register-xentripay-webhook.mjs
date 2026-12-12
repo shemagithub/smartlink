@@ -15,7 +15,11 @@ import { config } from "dotenv";
 
 config();
 
-const base = (process.env.XENTRIPAY_BASE_URL || "https://xentripay.com").replace(/\/$/, "");
+const base = (
+  process.env.XENTRIPAY_API_BASE ||
+  process.env.XENTRIPAY_BASE_URL ||
+  "https://xentripay.com"
+).replace(/\/$/, "");
 const apiKey = process.env.XENTRIPAY_API_KEY?.trim();
 const businessAccountId = Number(process.env.XENTRIPAY_BUSINESS_ACCOUNT_ID);
 const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "").replace(/\/$/, "");
@@ -49,7 +53,7 @@ const response = await fetch(`${base}/api/webhooks/set`, {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${apiKey}`,
+    "X-XENTRIPAY-KEY": apiKey,
   },
   body: JSON.stringify({
     businessAccountId,

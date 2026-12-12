@@ -1,7 +1,6 @@
 "use server";
 
 import {
-  confirmPayoutAction as confirmPayout,
   deleteBrandAction as deleteBrand,
   deleteCategoryAction as deleteCategory,
   deleteInstallmentPhoneAction as deleteInstallmentPhone,
@@ -11,6 +10,7 @@ import {
   initiatePayoutAction as initiatePayout,
   loginAction as login,
   logoutAction as logout,
+  refreshPayoutStatusAction as refreshPayoutStatus,
   saveBrandAction as saveBrand,
   saveCategoryAction as saveCategory,
   saveHeroAction as saveHero,
@@ -105,9 +105,6 @@ export async function initiatePayoutAction(input: {
   return initiatePayout(input);
 }
 
-export async function confirmPayoutAction(input: {
-  payoutId: string;
-  otpCode: string;
-}) {
-  return confirmPayout(input);
+export async function refreshPayoutStatusAction(input: { payoutId: string }) {
+  return refreshPayoutStatus(input);
 }

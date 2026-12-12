@@ -15,11 +15,11 @@ import { normalizeRwandaPhone } from "@backend/lib/phone";
 import { saveUploadedImage, saveUploadedImages } from "@backend/lib/uploads";
 import {
   PAYOUT_PROVIDERS,
-  confirmPayout,
-  getPayoutOtpEmail,
+  checkPayoutStatus,
   guessPayoutProviderId,
   initiatePayout,
   isXentriPayConfigured,
+  mapPayoutStatus,
   validatePayoutAccount,
 } from "@backend/lib/xentripay";
 
@@ -528,8 +528,9 @@ export async function validatePayoutRecipientAction(input: {
         ? input.providerId
         : guessPayoutProviderId(phone.msisdn);
 
+    // PDF §4.1 — MoMo accountNumber is local 07XXXXXXXX.
     const { registeredName } = await validatePayoutAccount({
-      accountNumber: phone.msisdn,
+      accountNumber: phone.cnumber,
       bankId: providerId,
     });
 
@@ -543,7 +544,7 @@ export async function validatePayoutRecipientAction(input: {
     return {
       ok: true as const,
       phoneDisplay: phone.cnumber,
-      msisdn: phone.msisdn,
+      msisdn: phone.cnumber,
       amount,
       providerId,
       providerLabel: payoutProviderLabel(providerId),
@@ -590,15 +591,16 @@ export async function initiatePayoutAction(input: {
         ? input.providerId
         : guessPayoutProviderId(phone.msisdn);
 
-    const customerReference = `PO-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    const customerReference = `SL-PO-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
     const narration =
       (input.narration || "").trim().slice(0, 120) ||
-      `SmartLink payout to ${phone.cnumber}`;
+      `SmartLink payout ${phone.cnumber}`;
 
+    // PDF §4.2 — msisdn for MoMo is local 07XXXXXXXX.
     const payout = await initiatePayout({
       customerReference,
       telecomProviderId: providerId,
-      msisdn: phone.msisdn,
+      msisdn: phone.cnumber,
       name: registeredName,
       amount,
       narration,
@@ -608,7 +610,7 @@ export async function initiatePayoutAction(input: {
       data: {
         customerReference,
         internalRef: payout.internalRef,
-        msisdn: phone.msisdn,
+        msisdn: phone.cnumber,
         phoneDisplay: phone.cnumber,
         registeredName: payout.validatedAccountName || registeredName,
         amount,
@@ -617,7 +619,10 @@ export async function initiatePayoutAction(input: {
         providerId,
         providerLabel: payout.telecomProvider || payoutProviderLabel(providerId),
         status: String(payout.status || "PENDING").toLowerCase(),
-        statusMessage: payout.statusMessage || "Waiting for OTP confirmation",
+        statusMessage:
+          payout.statusMessage ||
+          payout.message ||
+          "Payout accepted. Waiting for provider confirmation.",
         narration,
         initiatedBy: admin.email,
       },
@@ -635,8 +640,8 @@ export async function initiatePayoutAction(input: {
       txnCharge: record.txnCharge,
       phoneDisplay: phone.cnumber,
       providerLabel: record.providerLabel || payoutProviderLabel(providerId),
+      status: record.status,
       statusMessage: record.statusMessage,
-      otpEmailHint: getPayoutOtpEmail() || "your XentriPay account email",
     };
   } catch (error) {
     console.error("[initiatePayoutAction]", error);
@@ -647,10 +652,7 @@ export async function initiatePayoutAction(input: {
   }
 }
 
-export async function confirmPayoutAction(input: {
-  payoutId: string;
-  otpCode: string;
-}) {
+export async function refreshPayoutStatusAction(input: { payoutId: string }) {
   try {
     const session = await getAdminSession();
     if (!session) {
@@ -660,42 +662,25 @@ export async function confirmPayoutAction(input: {
       return { ok: false as const, error: "XentriPay is not configured." };
     }
 
-    const otpCode = String(input.otpCode || "").trim();
-    if (!/^\d{4,8}$/.test(otpCode)) {
-      return { ok: false as const, error: "Enter the OTP code from your email." };
-    }
-
-    const email = getPayoutOtpEmail();
-    if (!email) {
-      return {
-        ok: false as const,
-        error: "Set XENTRIPAY_PAYOUT_EMAIL to the email that receives XentriPay OTPs.",
-      };
-    }
-
     const record = await prisma.payout.findUnique({
       where: { id: String(input.payoutId || "") },
     });
-    if (!record?.internalRef) {
-      return { ok: false as const, error: "Payout not found or missing reference." };
+    if (!record) {
+      return { ok: false as const, error: "Payout not found." };
     }
 
-    const confirmed = await confirmPayout({
-      internalRef: record.internalRef,
-      email,
-      otpCode,
-    });
+    const remote = await checkPayoutStatus(record.customerReference);
+    const remoteStatus = remote.data?.status || "PENDING";
+    const mapped = mapPayoutStatus(remoteStatus);
 
     const updated = await prisma.payout.update({
       where: { id: record.id },
       data: {
-        status: String(confirmed.status || "SUCCESS").toLowerCase(),
-        statusMessage: confirmed.statusMessage || "Payout confirmed",
-        txnCharge:
-          confirmed.txnCharge != null
-            ? Math.round(Number(confirmed.txnCharge))
-            : record.txnCharge,
-        registeredName: confirmed.validatedAccountName || record.registeredName,
+        status: mapped,
+        statusMessage:
+          remote.message ||
+          record.statusMessage ||
+          `Provider status: ${remoteStatus}`,
       },
     });
 
@@ -708,12 +693,13 @@ export async function confirmPayoutAction(input: {
       amount: updated.amount,
       phoneDisplay: updated.phoneDisplay,
       registeredName: updated.registeredName,
+      providerRef: remote.data?.reference_number || null,
     };
   } catch (error) {
-    console.error("[confirmPayoutAction]", error);
+    console.error("[refreshPayoutStatusAction]", error);
     return {
       ok: false as const,
-      error: error instanceof Error ? error.message : "OTP confirmation failed.",
+      error: error instanceof Error ? error.message : "Could not refresh payout status.",
     };
   }
 }
