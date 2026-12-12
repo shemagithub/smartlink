@@ -31,6 +31,16 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     optimizePackageImports: ["@/components/Icons", "@/data/products", "@/data/installments"],
+    // HDEV reverse-proxy: Origin (smartlink.rw) may not match x-forwarded-host.
+    // Without this, admin Server Actions return 403 "unexpected response".
+    serverActions: {
+      allowedOrigins: [
+        "smartlink.rw",
+        "www.smartlink.rw",
+        "backend-2.hdevtech.cloud",
+        "*.hdevtech.cloud",
+      ],
+    },
   },
   // Serve runtime uploads from UPLOAD_DIR (not wiped on each HDEV release).
   async rewrites() {

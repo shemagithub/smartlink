@@ -7,6 +7,7 @@ import {
   authenticateAdmin,
   createAdminSession,
   destroyAdminSession,
+  getAdminSession,
   requireAdmin,
 } from "@backend/lib/auth";
 import { prisma } from "@backend/lib/db";
@@ -507,7 +508,10 @@ export async function validatePayoutRecipientAction(input: {
   providerId: string;
   narration?: string;
 }) {
-  await requireAdmin();
+  const session = await getAdminSession();
+  if (!session) {
+    return { ok: false as const, error: "Session expired. Sign in again." };
+  }
   if (!isXentriPayConfigured()) {
     return { ok: false as const, error: "XentriPay is not configured." };
   }
@@ -561,7 +565,10 @@ export async function initiatePayoutAction(input: {
   registeredName: string;
   narration?: string;
 }) {
-  const admin = await requireAdmin();
+  const admin = await getAdminSession();
+  if (!admin) {
+    return { ok: false as const, error: "Session expired. Sign in again." };
+  }
   if (!isXentriPayConfigured()) {
     return { ok: false as const, error: "XentriPay is not configured." };
   }
@@ -642,7 +649,10 @@ export async function confirmPayoutAction(input: {
   payoutId: string;
   otpCode: string;
 }) {
-  await requireAdmin();
+  const session = await getAdminSession();
+  if (!session) {
+    return { ok: false as const, error: "Session expired. Sign in again." };
+  }
   if (!isXentriPayConfigured()) {
     return { ok: false as const, error: "XentriPay is not configured." };
   }

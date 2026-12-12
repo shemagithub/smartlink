@@ -5,7 +5,7 @@ import {
   confirmPayoutAction,
   initiatePayoutAction,
   validatePayoutRecipientAction,
-} from "@backend/actions/admin";
+} from "@/app/actions/admin";
 import { AdminCard } from "@/components/admin/AdminShell";
 import { formatPrice } from "@/data/products";
 import { cn } from "@/lib/utils";
@@ -98,26 +98,30 @@ export function PayoutWorkspace({
   function validateName() {
     setError(null);
     startTransition(async () => {
-      const result = await validatePayoutRecipientAction({
-        phone,
-        amount: amountNumber,
-        providerId,
-        narration,
-      });
-      if (!result.ok) {
-        setError(result.error);
-        return;
+      try {
+        const result = await validatePayoutRecipientAction({
+          phone,
+          amount: amountNumber,
+          providerId,
+          narration,
+        });
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        setValidated({
+          phoneDisplay: result.phoneDisplay,
+          msisdn: result.msisdn,
+          amount: result.amount,
+          providerId: result.providerId,
+          providerLabel: result.providerLabel,
+          registeredName: result.registeredName,
+          narration: result.narration,
+        });
+        setStep("review");
+      } catch {
+        setError("Could not reach the server. Refresh, sign in again, then retry.");
       }
-      setValidated({
-        phoneDisplay: result.phoneDisplay,
-        msisdn: result.msisdn,
-        amount: result.amount,
-        providerId: result.providerId,
-        providerLabel: result.providerLabel,
-        registeredName: result.registeredName,
-        narration: result.narration,
-      });
-      setStep("review");
     });
   }
 
@@ -125,30 +129,34 @@ export function PayoutWorkspace({
     if (!validated) return;
     setError(null);
     startTransition(async () => {
-      const result = await initiatePayoutAction({
-        phone: validated.phoneDisplay,
-        amount: validated.amount,
-        providerId: validated.providerId,
-        registeredName: validated.registeredName,
-        narration: validated.narration,
-      });
-      if (!result.ok) {
-        setError(result.error);
-        return;
+      try {
+        const result = await initiatePayoutAction({
+          phone: validated.phoneDisplay,
+          amount: validated.amount,
+          providerId: validated.providerId,
+          registeredName: validated.registeredName,
+          narration: validated.narration,
+        });
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        setPending({
+          payoutId: result.payoutId,
+          internalRef: result.internalRef,
+          customerReference: result.customerReference,
+          registeredName: result.registeredName,
+          amount: result.amount,
+          txnCharge: result.txnCharge,
+          phoneDisplay: result.phoneDisplay,
+          providerLabel: result.providerLabel,
+          statusMessage: result.statusMessage || null,
+          otpEmailHint: result.otpEmailHint,
+        });
+        setStep("otp");
+      } catch {
+        setError("Could not reach the server. Refresh, sign in again, then retry.");
       }
-      setPending({
-        payoutId: result.payoutId,
-        internalRef: result.internalRef,
-        customerReference: result.customerReference,
-        registeredName: result.registeredName,
-        amount: result.amount,
-        txnCharge: result.txnCharge,
-        phoneDisplay: result.phoneDisplay,
-        providerLabel: result.providerLabel,
-        statusMessage: result.statusMessage || null,
-        otpEmailHint: result.otpEmailHint,
-      });
-      setStep("otp");
     });
   }
 
@@ -156,22 +164,26 @@ export function PayoutWorkspace({
     if (!pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await confirmPayoutAction({
-        payoutId: pending.payoutId,
-        otpCode: otp,
-      });
-      if (!result.ok) {
-        setError(result.error);
-        return;
+      try {
+        const result = await confirmPayoutAction({
+          payoutId: pending.payoutId,
+          otpCode: otp,
+        });
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        setCompleted({
+          status: result.status,
+          statusMessage: result.statusMessage,
+          amount: result.amount,
+          phoneDisplay: result.phoneDisplay,
+          registeredName: result.registeredName,
+        });
+        setStep("done");
+      } catch {
+        setError("Could not reach the server. Refresh, sign in again, then retry.");
       }
-      setCompleted({
-        status: result.status,
-        statusMessage: result.statusMessage,
-        amount: result.amount,
-        phoneDisplay: result.phoneDisplay,
-        registeredName: result.registeredName,
-      });
-      setStep("done");
     });
   }
 

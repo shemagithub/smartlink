@@ -26,6 +26,18 @@ export function proxy(request: NextRequest) {
   const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
   const session = readSessionFromToken(token);
   if (!session) {
+    // Server Actions POSTs cannot follow an HTML login redirect — return 401
+    // so the client gets a clear failure instead of "unexpected response".
+    const isServerAction =
+      request.method !== "GET" &&
+      (request.headers.has("next-action") ||
+        request.headers.get("content-type")?.includes("multipart/form-data"));
+    if (isServerAction) {
+      return NextResponse.json(
+        { error: "Unauthorized. Sign in again." },
+        { status: 401 },
+      );
+    }
     const loginUrl = new URL("/admin/login", request.url);
     loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
