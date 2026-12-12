@@ -55,13 +55,20 @@ jobs:
         run: |
           if [ -z "$HDEV_DEPLOY_TOKEN" ]; then
             echo "Missing GitHub secret HDEV_DEPLOY_TOKEN"
-            echo "HDEV Deploys → Create token → copy → GitHub Settings → Secrets → Actions"
+            echo "1) HDEV Deploys → Create token → copy once"
+            echo "2) GitHub → Settings → Secrets and variables → Actions → New repository secret"
+            echo "   Name: HDEV_DEPLOY_TOKEN"
             exit 1
           fi
-          curl --fail-with-body --retry 3 --retry-delay 5 \
+          # Long timeout: browser upload often hits 408; CI curl is more reliable.
+          curl --fail-with-body --retry 4 --retry-delay 8 --retry-all-errors \
+            --connect-timeout 30 --max-time 900 \
             -X POST "https://hosting.hdev.rw/api/deploy/cmxi5g2yi01en32jh4vq60oah" \
             -H "Authorization: Bearer ${HDEV_DEPLOY_TOKEN}" \
-            -F "artifact=@artifact.tar.gz" \
+            -F "artifact=@artifact.tar.gz;type=application/gzip" \
             -F "commitSha=${{ github.sha }}" \
             -F "branch=${{ github.ref_name }}" \
-            -F "commitMessage=${{ github.event.head_commit.message || github.event_name }}"
+            -F "commitMessage=${{ github.event.head_commit.message || github.event_name }}" \
+            -F "note=SmartLink CI deploy"
+          echo
+          echo "Upload accepted. In HDEV: Deploys history + Processes → Restart web if needed."
