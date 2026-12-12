@@ -771,7 +771,7 @@ export default function CheckoutPage() {
                               </option>
                             ))}
                           </select>
-                          {matchedZone && addressMode !== "saved" ? (
+                          {matchedZone ? (
                             <span className="mt-1.5 block text-xs text-muted">
                               Matched delivery fee for {matchedZone.district}:{" "}
                               {formatPrice(matchedZone.fee)}
