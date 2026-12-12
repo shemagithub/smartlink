@@ -85,9 +85,9 @@ async function xentriRequest<T>(path: string, init?: RequestInit): Promise<T> {
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
-      // Docs (payouts/wallets): Bearer. Checkout still accepts the legacy key header.
+      // Current docs: Authorization Bearer only. Sending X-XENTRIPAY-KEY alongside
+      // can make checkout return 401 Unauthorized even with a valid key.
       Authorization: `Bearer ${apiKey}`,
-      "X-XENTRIPAY-KEY": apiKey,
       ...(init?.headers || {}),
     },
     cache: "no-store",
@@ -98,16 +98,24 @@ async function xentriRequest<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
-    data = { message: text || "Invalid response from XentriPay." };
+    data = text ? { message: text } : null;
   }
 
   if (!response.ok || isGatewayFailure(data)) {
-    const fallback =
-      response.status === 401 || response.status === 403
-        ? `XentriPay auth failed (${response.status}). Check XENTRIPAY_API_KEY and that this server IP is allowed in the XentriPay dashboard.`
-        : `XentriPay request failed (${response.status || "gateway"}).`;
-    const message = extractMessage(data, fallback);
-    // Single-string log — Next/Turbopack often collapses object args to `{}`.
+    const isAuth = response.status === 401 || response.status === 403;
+    const authMessage =
+      "XentriPay rejected this server's API key (auth failed). In the XentriPay dashboard: confirm the key is active, and ask support to allowlist this host's outbound IP.";
+    const fallback = isAuth
+      ? authMessage
+      : `XentriPay request failed (${response.status || "gateway"}).`;
+    // Prefer our auth guidance over opaque gateway bodies like "Unauthorized".
+    const gatewayMessage = extractMessage(data, fallback);
+    const message =
+      isAuth && /^unauthorized$/i.test(gatewayMessage.trim())
+        ? authMessage
+        : isAuth
+          ? `${authMessage} (${gatewayMessage})`
+          : gatewayMessage;
     console.error(`[xentripay] ${response.status} ${path} — ${message}`);
     throw new Error(message);
   }

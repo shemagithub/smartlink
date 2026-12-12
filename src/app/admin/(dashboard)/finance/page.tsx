@@ -47,7 +47,7 @@ export default async function AdminFinancePage() {
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
 
-  const [paidAgg, paidMonthAgg, awaitingAgg, recentPaidOrders, payouts] =
+  const [paidAgg, paidMonthAgg, awaitingAgg, recentPaidOrders] =
     await Promise.all([
       prisma.order.aggregate({
         where: { paymentStatus: "paid" },
@@ -79,11 +79,17 @@ export default async function AdminFinancePage() {
           createdAt: true,
         },
       }),
-      prisma.payout.findMany({
-        orderBy: { createdAt: "desc" },
-        take: 40,
-      }),
     ]);
+
+  let payouts: Awaited<ReturnType<typeof prisma.payout.findMany>> = [];
+  try {
+    payouts = await prisma.payout.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 40,
+    });
+  } catch (error) {
+    console.error("[admin/finance] payouts", error);
+  }
 
   const paidCount = paidAgg._count._all;
   const awaitingCount = awaitingAgg._count._all;

@@ -17,10 +17,19 @@ export default async function AdminDeliveryPage({
   searchParams: Promise<{ saved?: string; seeded?: string }>;
 }) {
   const params = await searchParams;
-  await ensureDeliveryZonesSeeded();
-  const zones = await prisma.deliveryZone.findMany({
-    orderBy: [{ sortOrder: "asc" }, { district: "asc" }],
-  });
+
+  let zones: Awaited<ReturnType<typeof prisma.deliveryZone.findMany>> = [];
+  let zonesError: string | null = null;
+  try {
+    await ensureDeliveryZonesSeeded();
+    zones = await prisma.deliveryZone.findMany({
+      orderBy: [{ sortOrder: "asc" }, { district: "asc" }],
+    });
+  } catch (error) {
+    console.error("[admin/delivery] zones", error);
+    zonesError =
+      "Delivery zones table is missing. On SSH run `npx prisma db push --schema backend/prisma/schema.prisma`, then restart web.";
+  }
 
   const byProvince = zones.reduce<Record<string, typeof zones>>((acc, zone) => {
     (acc[zone.province] ||= []).push(zone);
@@ -33,6 +42,12 @@ export default async function AdminDeliveryPage({
         title="Delivery by district"
         subtitle="Set delivery fees per Rwanda district. Checkout uses the customer district to calculate shipping."
       />
+
+      {zonesError ? (
+        <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+          {zonesError}
+        </p>
+      ) : null}
 
       {params.saved ? (
         <p className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">

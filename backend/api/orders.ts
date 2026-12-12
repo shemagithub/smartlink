@@ -74,11 +74,15 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("[orders]", error);
+    const message =
+      error instanceof Error ? error.message : "Could not start payment.";
+    const isAuth =
+      /xentripay.*auth|api key|allowlist|unauthorized/i.test(message);
+    const isValidation =
+      /valid rwanda|valid email|order total|missing order/i.test(message);
     return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : "Could not start payment.",
-      },
-      { status: 500 },
+      { error: message },
+      { status: isValidation ? 400 : isAuth ? 502 : 500 },
     );
   }
 }

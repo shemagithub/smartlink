@@ -84,18 +84,23 @@ export async function resolveShippingAmount(input: {
 }
 
 export async function ensureDeliveryZonesSeeded() {
-  const count = await prisma.deliveryZone.count();
-  if (count > 0) return count;
+  try {
+    const count = await prisma.deliveryZone.count();
+    if (count > 0) return count;
 
-  await prisma.deliveryZone.createMany({
-    data: RWANDA_DELIVERY_ZONES.map((zone) => ({
-      district: zone.district,
-      province: zone.province,
-      fee: zone.fee,
-      sortOrder: zone.sortOrder,
-      active: true,
-    })),
-    skipDuplicates: true,
-  });
-  return RWANDA_DELIVERY_ZONES.length;
+    await prisma.deliveryZone.createMany({
+      data: RWANDA_DELIVERY_ZONES.map((zone) => ({
+        district: zone.district,
+        province: zone.province,
+        fee: zone.fee,
+        sortOrder: zone.sortOrder,
+        active: true,
+      })),
+      skipDuplicates: true,
+    });
+    return RWANDA_DELIVERY_ZONES.length;
+  } catch (error) {
+    console.error("[ensureDeliveryZonesSeeded]", error);
+    throw error;
+  }
 }

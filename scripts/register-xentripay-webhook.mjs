@@ -50,7 +50,6 @@ const response = await fetch(`${base}/api/webhooks/set`, {
   headers: {
     "Content-Type": "application/json",
     Authorization: `Bearer ${apiKey}`,
-    "X-XENTRIPAY-KEY": apiKey,
   },
   body: JSON.stringify({
     businessAccountId,

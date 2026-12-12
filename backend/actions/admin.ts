@@ -508,15 +508,15 @@ export async function validatePayoutRecipientAction(input: {
   providerId: string;
   narration?: string;
 }) {
-  const session = await getAdminSession();
-  if (!session) {
-    return { ok: false as const, error: "Session expired. Sign in again." };
-  }
-  if (!isXentriPayConfigured()) {
-    return { ok: false as const, error: "XentriPay is not configured." };
-  }
-
   try {
+    const session = await getAdminSession();
+    if (!session) {
+      return { ok: false as const, error: "Session expired. Sign in again." };
+    }
+    if (!isXentriPayConfigured()) {
+      return { ok: false as const, error: "XentriPay is not configured." };
+    }
+
     const phone = normalizeRwandaPhone(input.phone);
     const amount = Math.round(Number(input.amount));
     if (!Number.isInteger(amount) || amount < 1) {
@@ -551,6 +551,7 @@ export async function validatePayoutRecipientAction(input: {
       narration: (input.narration || "").trim().slice(0, 120),
     };
   } catch (error) {
+    console.error("[validatePayoutRecipientAction]", error);
     return {
       ok: false as const,
       error: error instanceof Error ? error.message : "Name validation failed.",
@@ -565,15 +566,15 @@ export async function initiatePayoutAction(input: {
   registeredName: string;
   narration?: string;
 }) {
-  const admin = await getAdminSession();
-  if (!admin) {
-    return { ok: false as const, error: "Session expired. Sign in again." };
-  }
-  if (!isXentriPayConfigured()) {
-    return { ok: false as const, error: "XentriPay is not configured." };
-  }
-
   try {
+    const admin = await getAdminSession();
+    if (!admin) {
+      return { ok: false as const, error: "Session expired. Sign in again." };
+    }
+    if (!isXentriPayConfigured()) {
+      return { ok: false as const, error: "XentriPay is not configured." };
+    }
+
     const phone = normalizeRwandaPhone(input.phone);
     const amount = Math.round(Number(input.amount));
     const registeredName = String(input.registeredName || "").trim();
@@ -638,6 +639,7 @@ export async function initiatePayoutAction(input: {
       otpEmailHint: getPayoutOtpEmail() || "your XentriPay account email",
     };
   } catch (error) {
+    console.error("[initiatePayoutAction]", error);
     return {
       ok: false as const,
       error: error instanceof Error ? error.message : "Could not initiate payout.",
@@ -649,28 +651,28 @@ export async function confirmPayoutAction(input: {
   payoutId: string;
   otpCode: string;
 }) {
-  const session = await getAdminSession();
-  if (!session) {
-    return { ok: false as const, error: "Session expired. Sign in again." };
-  }
-  if (!isXentriPayConfigured()) {
-    return { ok: false as const, error: "XentriPay is not configured." };
-  }
-
-  const otpCode = String(input.otpCode || "").trim();
-  if (!/^\d{4,8}$/.test(otpCode)) {
-    return { ok: false as const, error: "Enter the OTP code from your email." };
-  }
-
-  const email = getPayoutOtpEmail();
-  if (!email) {
-    return {
-      ok: false as const,
-      error: "Set XENTRIPAY_PAYOUT_EMAIL to the email that receives XentriPay OTPs.",
-    };
-  }
-
   try {
+    const session = await getAdminSession();
+    if (!session) {
+      return { ok: false as const, error: "Session expired. Sign in again." };
+    }
+    if (!isXentriPayConfigured()) {
+      return { ok: false as const, error: "XentriPay is not configured." };
+    }
+
+    const otpCode = String(input.otpCode || "").trim();
+    if (!/^\d{4,8}$/.test(otpCode)) {
+      return { ok: false as const, error: "Enter the OTP code from your email." };
+    }
+
+    const email = getPayoutOtpEmail();
+    if (!email) {
+      return {
+        ok: false as const,
+        error: "Set XENTRIPAY_PAYOUT_EMAIL to the email that receives XentriPay OTPs.",
+      };
+    }
+
     const record = await prisma.payout.findUnique({
       where: { id: String(input.payoutId || "") },
     });
@@ -708,6 +710,7 @@ export async function confirmPayoutAction(input: {
       registeredName: updated.registeredName,
     };
   } catch (error) {
+    console.error("[confirmPayoutAction]", error);
     return {
       ok: false as const,
       error: error instanceof Error ? error.message : "OTP confirmation failed.",

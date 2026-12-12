@@ -147,7 +147,11 @@ NEXT_PUBLIC_SITE_URL=https://smartlink.rw ./scripts/package-hdev.sh
 - https://smartlink.rw/admin/finance
 - Webhook: `https://smartlink.rw/api/webhooks/xentripay`
 
-If wallet/payouts show auth errors, fix `XENTRIPAY_API_KEY` / IP allowlist in the XentriPay dashboard.
+If checkout returns **502** / “XentriPay rejected this server's API key”, or wallet/payouts fail auth:
+
+1. Confirm `XENTRIPAY_API_KEY` in HDEV **Environment** matches an **active** key in XentriPay → Settings → API keys.
+2. Ask XentriPay support to **allowlist this host’s outbound IP** (shown in their dashboard IP whitelist). Auth uses `Authorization: Bearer …` only.
+3. Restart **web** after env changes.
 
 ---
 

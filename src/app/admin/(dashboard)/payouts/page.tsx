@@ -10,10 +10,19 @@ import {
 
 export default async function AdminPayoutsPage() {
   const prisma = getPrisma();
-  const history = await prisma.payout.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 40,
-  });
+
+  let history: Awaited<ReturnType<typeof prisma.payout.findMany>> = [];
+  let historyError: string | null = null;
+  try {
+    history = await prisma.payout.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 40,
+    });
+  } catch (error) {
+    console.error("[admin/payouts] history", error);
+    historyError =
+      "Payout history is unavailable. Run `npx prisma db push --schema backend/prisma/schema.prisma` on the server, then restart web.";
+  }
 
   let walletBalance: number | null = null;
   let walletCurrency = "RWF";
@@ -23,13 +32,19 @@ export default async function AdminPayoutsPage() {
   if (!isXentriPayConfigured()) {
     walletError = "Set XENTRIPAY_API_KEY to enable wallet balance and payouts.";
   } else {
-    const walletResult = await tryGetBusinessWallet();
-    if (walletResult.ok) {
-      walletBalance = Number(walletResult.wallet.balance);
-      walletCurrency = walletResult.wallet.currency || "RWF";
-      walletName = walletResult.wallet.businessName || null;
-    } else {
-      walletError = walletResult.error;
+    try {
+      const walletResult = await tryGetBusinessWallet();
+      if (walletResult.ok) {
+        walletBalance = Number(walletResult.wallet.balance);
+        walletCurrency = walletResult.wallet.currency || "RWF";
+        walletName = walletResult.wallet.businessName || null;
+      } else {
+        walletError = walletResult.error;
+      }
+    } catch (error) {
+      console.error("[admin/payouts] wallet", error);
+      walletError =
+        error instanceof Error ? error.message : "Could not load wallet balance.";
     }
   }
 
@@ -50,9 +65,16 @@ export default async function AdminPayoutsPage() {
 
       <div className="mt-6">
         <AdminPageHeader title="Recent payouts" subtitle="Local record of initiated and confirmed transfers." />
+        {historyError ? (
+          <p className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
+            {historyError}
+          </p>
+        ) : null}
         <AdminCard className="overflow-hidden p-0">
           {history.length === 0 ? (
-            <p className="p-5 text-sm text-white/45">No payouts yet.</p>
+            <p className="p-5 text-sm text-white/45">
+              {historyError ? "History could not be loaded." : "No payouts yet."}
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="min-w-full text-left text-sm">

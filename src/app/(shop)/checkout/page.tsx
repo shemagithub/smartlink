@@ -403,7 +403,7 @@ export default function CheckoutPage() {
       id: `SL-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`,
       method,
       office: selectedOffice ?? null,
-      address: method === "delivery" ? selectedAddress ?? null : null,
+      address: method === "delivery" ? activeDeliveryAddress ?? null : null,
       contactName,
       contactPhone,
       contactEmail,
