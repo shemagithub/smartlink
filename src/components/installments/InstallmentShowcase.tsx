@@ -27,7 +27,7 @@ export function InstallmentShowcase() {
 
   return (
     <section
-      className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
+      className="sl-width py-6 sm:py-8"
       aria-labelledby="installments-heading"
     >
       <div className="overflow-hidden rounded-[1.75rem] border border-[#ef9a9a]/50 bg-gradient-to-br from-[#fff7f6] via-white to-[#f3f7fb] shadow-[0_16px_40px_rgba(198,40,40,0.08)]">

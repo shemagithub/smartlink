@@ -24,7 +24,7 @@ export function ProductGrid({
 }: ProductGridProps) {
   return (
     <section
-      className={cn(embedded ? "py-2" : "mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-6 lg:px-8")}
+      className={cn(embedded ? "py-2" : "sl-width py-5 sm:py-6")}
       aria-labelledby="products-heading"
     >
       <div className="mb-4 flex items-end justify-between gap-3 sm:mb-5 sm:gap-4">

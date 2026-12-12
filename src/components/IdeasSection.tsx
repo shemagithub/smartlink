@@ -38,7 +38,7 @@ export function IdeasSection({
 
   return (
     <section
-      className="mx-auto max-w-7xl px-0 py-6 sm:px-6 sm:py-8 lg:px-8"
+      className="sl-width px-0 sm:px-6 lg:px-8 py-6 sm:py-8"
       aria-labelledby="ideas-heading"
     >
       <div className="mb-4 flex items-end justify-between gap-3 px-4 sm:mb-5 sm:gap-4 sm:px-0">

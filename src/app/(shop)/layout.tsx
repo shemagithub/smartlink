@@ -7,10 +7,16 @@ import { InstallmentCatalogProvider } from "@/components/InstallmentCatalogProvi
 import { InternationalBanner } from "@/components/InternationalBanner";
 import { LocaleProvider } from "@/components/LocaleProvider";
 import { MobileBottomNav } from "@/components/MobileBottomNav";
+import { JsonLd } from "@/components/seo/JsonLd";
 import { ToastProvider } from "@/components/ToastProvider";
 import { getCategories } from "@backend/lib/catalog";
 import { getCachedInstallmentPhones } from "@backend/lib/installments-cache";
 import { companyTelLinksFrom, getStoreCompany } from "@backend/lib/settings";
+import {
+  buildLocalBusinessSchema,
+  buildOrganizationSchema,
+  buildWebsiteSchema,
+} from "@/lib/seo";
 
 /** Cache the storefront shell; account/auth routes still go dynamic via cookies(). */
 export const revalidate = 60;
@@ -23,41 +29,18 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
   ]);
   const telLinks = companyTelLinksFrom(company);
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://smartlink.tech";
-  const jsonLd = {
+  const graph = {
     "@context": "https://schema.org",
-    "@type": "ElectronicsStore",
-    name: company.name,
-    description: `${company.name} — ${company.tagline}. Located in ${company.location}. Serving Rwanda, East Africa, and international customers.`,
-    url: siteUrl,
-    logo: company.logoUrl.startsWith("http")
-      ? company.logoUrl
-      : `${siteUrl}${company.logoUrl}`,
-    image: company.logoUrl.startsWith("http")
-      ? company.logoUrl
-      : `${siteUrl}${company.logoUrl}`,
-    priceRange: "RWF",
-    telephone: company.phones[0],
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: company.streetAddress,
-      addressLocality: company.city,
-      addressRegion: company.district,
-      postalCode: company.postalCode,
-      addressCountry: "RW",
-    },
-    openingHours: company.hours,
-    areaServed: ["RW", "KE", "UG", "TZ", "Worldwide"],
-    availableLanguage: ["English", "French", "Kinyarwanda"],
-    makesOffer: [...company.services],
+    "@graph": [
+      buildOrganizationSchema(company),
+      buildLocalBusinessSchema(company),
+      buildWebsiteSchema(company),
+    ],
   };
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      <JsonLd data={graph} />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[80] focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"

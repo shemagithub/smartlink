@@ -48,11 +48,13 @@ function revalidateStore() {
   revalidateTag("catalog", "max");
   revalidateTag("settings", "max");
   revalidateTag("installments", "max");
+  revalidateTag("delivery-zones", "max");
   revalidatePath("/", "layout");
   revalidatePath("/shop");
   revalidatePath("/installments");
   revalidatePath("/checkout");
   revalidatePath("/admin");
+  revalidatePath("/admin/delivery");
 }
 
 export async function loginAction(formData: FormData) {
@@ -356,6 +358,40 @@ export async function saveSettingsAction(formData: FormData) {
   });
   revalidateStore();
   redirect("/admin/settings");
+}
+
+export async function saveDeliveryZonesAction(formData: FormData) {
+  await requireAdmin();
+  const { ensureDeliveryZonesSeeded } = await import("@backend/lib/delivery");
+  await ensureDeliveryZonesSeeded();
+
+  const zones = await prisma.deliveryZone.findMany({
+    select: { id: true, district: true },
+  });
+
+  for (const zone of zones) {
+    const raw = formData.get(`fee_${zone.id}`);
+    if (raw == null) continue;
+    const fee = Math.max(0, Math.round(Number(raw)));
+    if (!Number.isFinite(fee)) continue;
+    const activeRaw = formData.get(`active_${zone.id}`);
+    const active = activeRaw === "on" || activeRaw === "true" || activeRaw === "1";
+    await prisma.deliveryZone.update({
+      where: { id: zone.id },
+      data: { fee, active },
+    });
+  }
+
+  revalidateStore();
+  redirect("/admin/delivery?saved=1");
+}
+
+export async function seedDeliveryZonesAction() {
+  await requireAdmin();
+  const { ensureDeliveryZonesSeeded } = await import("@backend/lib/delivery");
+  await ensureDeliveryZonesSeeded();
+  revalidateStore();
+  redirect("/admin/delivery?seeded=1");
 }
 
 export async function saveHeroAction(formData: FormData) {

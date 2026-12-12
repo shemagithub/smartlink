@@ -53,6 +53,7 @@ const navSections = [
     items: [
       { href: "/admin/hero", label: "Hero", icon: IconTrend },
       { href: "/admin/pickup", label: "Pickup", icon: IconPin },
+      { href: "/admin/delivery", label: "Delivery fees", icon: IconPin },
       { href: "/admin/settings", label: "Settings", icon: IconSettings },
     ],
   },

@@ -18,7 +18,7 @@ export function Footer({
 }) {
   return (
     <footer className="mt-auto border-t border-border bg-brand-deep text-white md:pb-0">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-12">
+      <div className="sl-width py-8 sm:py-10 lg:py-12">
         {/* Brand stays full-width; other blocks use 2 columns on phones */}
         <div className="border-b border-white/10 pb-8 sm:pb-10">
           <div className="mb-6 sm:mb-8 lg:mb-0">
@@ -142,16 +142,19 @@ export function Footer({
           </p>
           <div className="flex flex-wrap gap-x-5 gap-y-2 min-[420px]:justify-end">
             <Link href="/shop" className="hover:text-white">
-              Shop
+              Shop devices
             </Link>
             <Link href="/installments" className="hover:text-white">
-              Installments
+              iPhone installments
             </Link>
-            <Link href="/checkout" className="hover:text-white">
-              Checkout
+            <Link href="/category/smartphones" className="hover:text-white">
+              Smartphones
+            </Link>
+            <Link href="/category/laptops" className="hover:text-white">
+              Laptops
             </Link>
             <a href={telLinks[0]} className="hover:text-white">
-              Support
+              Call support
             </a>
           </div>
         </div>

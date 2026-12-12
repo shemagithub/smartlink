@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { pickupOffices } from "../../src/data/checkout";
 import { company } from "../../src/data/company";
+import { RWANDA_DELIVERY_ZONES } from "../../src/data/delivery-zones";
 import { installmentPhones } from "../../src/data/installments";
 import { brands, categories, products } from "../../src/data/products";
 
@@ -202,6 +203,24 @@ async function main() {
         price: phone.price,
         active: true,
         sortOrder: index,
+      },
+    });
+  }
+
+  for (const zone of RWANDA_DELIVERY_ZONES) {
+    await prisma.deliveryZone.upsert({
+      where: { district: zone.district },
+      update: {
+        province: zone.province,
+        sortOrder: zone.sortOrder,
+        active: true,
+      },
+      create: {
+        district: zone.district,
+        province: zone.province,
+        fee: zone.fee,
+        sortOrder: zone.sortOrder,
+        active: true,
       },
     });
   }

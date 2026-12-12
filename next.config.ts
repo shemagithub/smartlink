@@ -32,6 +32,17 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizePackageImports: ["@/components/Icons", "@/data/products", "@/data/installments"],
   },
+  // Serve runtime uploads from UPLOAD_DIR (not wiped on each HDEV release).
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: "/uploads/:path*",
+          destination: "/api/uploads/:path*",
+        },
+      ],
+    };
+  },
   async headers() {
     return [
       {

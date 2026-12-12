@@ -18,9 +18,24 @@ Open **Environment** and paste every line from your production env (also kept lo
 - `DATABASE_URL=mysql://backend_2_smartlink:…@localhost/backend_2_smartlink`
 - `NEXT_PUBLIC_SITE_URL=https://smartlink.rw`
 - `NODE_ENV=production`
+- `UPLOAD_DIR=/home/backend-2/shared/uploads` (keeps logos/images across deploys)
 - Admin, SMTP, XentriPay, and `XENTRIPAY_PAYOUT_EMAIL`
 
 Save.
+
+One-time on SSH (creates the persistent folder):
+
+```bash
+mkdir -p /home/backend-2/shared/uploads
+```
+
+If logo/favicon 404 after a deploy, reset to the bundled asset then re-upload in Admin → Settings:
+
+```bash
+mysql -u backend_2_smartlink -p backend_2_smartlink < scripts/fix-missing-uploads.sql
+# or:
+mysql -u backend_2_smartlink -p backend_2_smartlink -e "UPDATE StoreSetting SET logoUrl='/smartlink-logo.png', faviconUrl='/smartlink-logo.png' WHERE id='main';"
+```
 
 ### 2) SSH access (pick one)
 
@@ -43,27 +58,22 @@ Save.
 
 ---
 
-## B. Deploy via GitHub Actions (recommended — avoids 408 upload timeouts)
+## B. Deploy via GitHub Actions (recommended — avoids browser 408)
 
-Manual **Deploys → Upload** often fails with **408** on ~48 MB archives. Use CI instead.
+Repo: `https://github.com/shemagithub/smartlink`  
+Workflow: `.github/workflows/deploy-hdev.yml` (runs on push to `main` or **Run workflow**).
 
-### 1) Save the deploy token in GitHub
+### 1) Add the deploy token (once)
 
-1. HDEV **Deploys** → **+ Create token** (copy it once).
-2. GitHub repo → **Settings** → **Secrets and variables** → **Actions**.
-3. **New repository secret**
+1. HDEV → **Deploys** → **Create token** → copy the token (shown once).
+2. GitHub → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
    - Name: `HDEV_DEPLOY_TOKEN`
-   - Value: paste the token (starts with `hdd_…`)
-4. Keep production secrets in HDEV **Environment** (not required in GitHub for deploy).
+   - Value: paste the HDEV token
+3. Save.
 
-### 2) Workflow file
+Also keep production env on HDEV **Environment** tab (not in GitHub).
 
-Already in the project: `.github/workflows/deploy-hdev.yml`  
-It builds on Node 22, packages standalone `artifact.tar.gz`, and POSTs to:
-
-`https://hosting.hdev.rw/api/deploy/cmxi5g2yi01en32jh4vq60oah`
-
-### 3) Push to `main`
+### 2) Trigger deploy
 
 ```bash
 git add .github/workflows/deploy-hdev.yml
@@ -71,21 +81,24 @@ git commit -m "Add HDEV Panel deploy workflow"
 git push origin main
 ```
 
-Or run it manually: GitHub → **Actions** → **Deploy to HDEV Panel** → **Run workflow**.
+Or GitHub → **Actions** → **Deploy to HDEV Panel** → **Run workflow**.
 
-### 4) After a green deploy
+Watch the job: Install → Build → Package → **Upload to HDEV Panel**.
 
-HDEV **Processes** → Restart **web** if the site does not flip automatically.
+### 3) After a green run
+
+HDEV → **Deploys** history should show the deploy → **Processes** → Restart **web** if needed.
 
 ---
 
-## B2. Manual Deploys tab (fallback)
+## B2. Manual upload (backup)
+
+Browser upload often fails with **408** on large archives. Prefer GitHub Actions.
 
 1. Open **Deploys**.
-2. **Upload a build** → choose **`artifact.tar.gz`**.
+2. **Upload a build** → `artifact.tar.gz`.
 3. Note: `SmartLink live`.
-4. **Upload and deploy** — if you see **408**, use GitHub Actions (section B) instead.
-5. **Processes** → **Restart** `web`.
+4. **Upload and deploy** → Restart **web**.
 
 ---
 

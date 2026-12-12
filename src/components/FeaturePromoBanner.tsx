@@ -10,7 +10,7 @@ export function FeaturePromoBanner({
       className={
         compact
           ? "mb-6 overflow-hidden rounded-2xl border border-[#ef9a9a]/40 bg-gradient-to-r from-[#fff8f7] via-white to-[#f3f7fb]"
-          : "mx-auto mb-2 max-w-7xl px-4 sm:px-6 lg:px-8"
+          : "sl-width mb-2"
       }
       aria-label="SmartLink payment tools"
     >

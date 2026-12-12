@@ -9,6 +9,7 @@ import {
   StatusBadge,
   SubmitButton,
 } from "@/components/admin/AdminShell";
+import { AdminMapActions } from "@/components/admin/MapLink";
 import { prisma } from "@backend/lib/db";
 import { ORDER_STATUSES, formatDate, formatRwf, paymentLabel } from "@backend/lib/format";
 
@@ -185,6 +186,21 @@ export default async function AdminOrderDetailPage({
                     {address.city}, {address.state}
                   </p>
                   <p>{address.phone}</p>
+                  <div className="pt-3">
+                    <AdminMapActions
+                      lat={address.lat}
+                      lng={address.lng}
+                      addressLabel={[
+                        address.line1,
+                        address.line2,
+                        address.city,
+                        address.state,
+                        address.country || "Rwanda",
+                      ]
+                        .filter(Boolean)
+                        .join(", ")}
+                    />
+                  </div>
                 </>
               ) : null}
             </div>

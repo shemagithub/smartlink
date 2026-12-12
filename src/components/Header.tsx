@@ -109,7 +109,7 @@ export function Header({
   return (
     <>
       <header className="sticky top-0 z-50 bg-surface/95 shadow-[0_1px_0_rgba(0,0,0,0.06)] backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center gap-1.5 px-3 py-2 sm:gap-5 sm:px-6 sm:py-3 lg:px-8">
+        <div className="sl-width flex items-center gap-1.5 py-2 sm:gap-5 sm:py-3">
           <Link href="/" className="shrink-0" aria-label={`${company.name} home`}>
             <Image
               src={company.logoUrl || "/smartlink-logo.png"}
@@ -247,7 +247,7 @@ export function Header({
         </div>
 
         <div className="border-t border-border/80">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-3 py-2 sm:px-6 lg:px-8">
+          <div className="sl-width flex items-center justify-between gap-3 py-2">
             <div className="-mx-1 flex flex-1 items-center gap-1.5 overflow-x-auto px-1 scrollbar-none">
               {categories.map((category) => {
                 const Icon = categoryIcons[category.icon as keyof typeof categoryIcons];

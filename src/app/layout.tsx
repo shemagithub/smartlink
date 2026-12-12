@@ -1,6 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { Outfit, Space_Grotesk } from "next/font/google";
 import { getStoreCompany } from "@backend/lib/settings";
+import {
+  absoluteAssetUrl,
+  buildRobotsIndexable,
+  getSiteUrl,
+  storeKeywords,
+} from "@/lib/seo";
 import "./globals.css";
 
 const outfit = Outfit({
@@ -19,8 +25,6 @@ const spaceGrotesk = Space_Grotesk({
   adjustFontFallback: true,
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://smartlink.tech";
-
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
@@ -31,11 +35,13 @@ export const viewport: Viewport = {
 
 export async function generateMetadata(): Promise<Metadata> {
   const company = await getStoreCompany();
+  const siteUrl = getSiteUrl();
   const titleDefault = `${company.name} | ${company.seoTitle}`;
   const description =
     company.seoDescription ||
-    `${company.name} in ${company.location}. Call ${company.phones[0]} or ${company.phones[1]}.`;
-  const logo = company.faviconUrl || company.logoUrl || "/smartlink-logo.png";
+    `Buy phones, laptops, and accessories in ${company.city}, Rwanda. Visit ${company.name} near Makuza Plaza or shop online with MoMo checkout in RWF. Call ${company.phones[0]}.`;
+  const logo = absoluteAssetUrl(company.faviconUrl || company.logoUrl || "/smartlink-logo.png");
+  const ogImage = absoluteAssetUrl(company.logoUrl || "/smartlink-logo.png");
 
   return {
     metadataBase: new URL(siteUrl),
@@ -44,17 +50,17 @@ export async function generateMetadata(): Promise<Metadata> {
       template: `%s | ${company.name}`,
     },
     description,
-    keywords: [
-      company.name,
-      company.shortName,
-      "electronics shop Kigali",
-      "phones Rwanda",
-      "laptops Kigali",
-      "international shipping East Africa",
-      company.district,
-    ],
-    authors: [{ name: company.name }],
+    applicationName: company.shortName,
+    keywords: storeKeywords(company),
+    authors: [{ name: company.name, url: siteUrl }],
     creator: company.name,
+    publisher: company.name,
+    category: "shopping",
+    formatDetection: {
+      telephone: true,
+      email: true,
+      address: true,
+    },
     openGraph: {
       type: "website",
       locale: "en_RW",
@@ -62,38 +68,34 @@ export async function generateMetadata(): Promise<Metadata> {
       url: siteUrl,
       siteName: company.name,
       title: titleDefault,
-      description: `${company.tagline}. Visit us in ${company.location}.`,
+      description,
       images: [
         {
-          url: company.logoUrl || "/smartlink-logo.png",
-          width: 526,
-          height: 401,
-          alt: `${company.name} Logo`,
+          url: ogImage,
+          width: 1200,
+          height: 630,
+          alt: `${company.name} — electronics in ${company.city}`,
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
       title: titleDefault,
-      description: `${company.tagline}. ${company.location}.`,
-      images: [company.logoUrl || "/smartlink-logo.png"],
+      description,
+      images: [ogImage],
     },
-    robots: {
-      index: true,
-      follow: true,
-    },
-    alternates: {
-      canonical: "/",
-      languages: {
-        en: "/",
-        fr: "/",
-        rw: "/",
-      },
-    },
+    robots: buildRobotsIndexable(true),
+    // Page-level metadata should set its own canonical; avoid forcing "/" here.
     icons: {
       icon: [{ url: logo, type: "image/png" }],
       shortcut: logo,
       apple: [{ url: logo }],
+    },
+    verification: {
+      google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
+      other: process.env.BING_SITE_VERIFICATION
+        ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION }
+        : undefined,
     },
   };
 }
@@ -101,9 +103,33 @@ export async function generateMetadata(): Promise<Metadata> {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="en-RW"
       className={`${outfit.variable} ${spaceGrotesk.variable} h-full antialiased`}
     >
+      <head>
+        {/* Inline so width cannot be lost to stale Tailwind/Turbopack CSS chunks */}
+        <style
+          dangerouslySetInnerHTML={{
+            __html: `
+              .sl-width{
+                box-sizing:border-box;
+                width:100%;
+                max-width:82rem!important;
+                margin-left:auto!important;
+                margin-right:auto!important;
+                padding-left:1rem;
+                padding-right:1rem;
+              }
+              @media (min-width:640px){
+                .sl-width{padding-left:1.5rem;padding-right:1.5rem;}
+              }
+              @media (min-width:1024px){
+                .sl-width{padding-left:2rem;padding-right:2rem;}
+              }
+            `,
+          }}
+        />
+      </head>
       <body className="flex min-h-full flex-col font-sans">{children}</body>
     </html>
   );

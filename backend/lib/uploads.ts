@@ -1,7 +1,28 @@
 import { mkdir, writeFile } from "fs/promises";
-import { join } from "path";
+import { join, normalize, resolve, sep } from "path";
 
 const ALLOWED_EXT = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "ico"]);
+
+/** Persistent upload root. On HDEV set UPLOAD_DIR=/home/backend-2/shared/uploads */
+export function getUploadDir() {
+  const fromEnv = process.env.UPLOAD_DIR?.trim();
+  if (fromEnv) return fromEnv;
+  return join(process.cwd(), "public", "uploads");
+}
+
+/** Resolve a public `/uploads/...` URL to an absolute file path, or null if unsafe. */
+export function resolveUploadPath(urlPath: string) {
+  const cleaned = urlPath.replace(/^\/+/, "").replace(/^uploads\/?/, "");
+  if (!cleaned || cleaned.includes("\0")) return null;
+
+  const root = resolve(getUploadDir());
+  const absolute = resolve(root, cleaned);
+  const prefix = root.endsWith(sep) ? root : root + sep;
+  if (absolute !== root && !absolute.startsWith(prefix)) return null;
+  // Reject path segments that normalize away (e.g. ..)
+  if (normalize(cleaned).split(sep).includes("..")) return null;
+  return absolute;
+}
 
 export async function saveUploadedImage(
   file: FormDataEntryValue | null | undefined,
@@ -13,7 +34,7 @@ export async function saveUploadedImage(
   const ext = (file.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "");
   const safeExt = ALLOWED_EXT.has(ext) ? ext : "png";
   const fileName = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
-  const dir = join(process.cwd(), "public", "uploads");
+  const dir = getUploadDir();
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, fileName), bytes);
   return `/uploads/${fileName}`;

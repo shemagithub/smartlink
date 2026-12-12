@@ -7,10 +7,13 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useCart } from "@/components/CartProvider";
 import { useCustomer } from "@/components/CustomerProvider";
 import { CheckoutSteps } from "@/components/checkout/CheckoutSteps";
+import { LocationMap } from "@/components/checkout/LocationMap";
 import {
   defaultSavedAddresses,
   formatAddress,
+  getShippingFee,
   type DeliveryMethod,
+  type DeliveryZoneOption,
   type PickupOffice,
   type SavedAddress,
 } from "@/data/checkout";
@@ -48,8 +51,9 @@ export default function CheckoutPage() {
   const [method, setMethod] = useState<DeliveryMethod>("delivery");
   const [pickupOffices, setPickupOffices] = useState<PickupOffice[]>([]);
   const [officeId, setOfficeId] = useState("");
-  const [deliveryFee, setDeliveryFee] = useState(14000);
+  const [fallbackDeliveryFee, setFallbackDeliveryFee] = useState(14000);
   const [freeDeliveryMinimum, setFreeDeliveryMinimum] = useState(200000);
+  const [deliveryZones, setDeliveryZones] = useState<DeliveryZoneOption[]>([]);
   const [company, setCompany] = useState(fallbackCompany);
   const [addresses, setAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState("");
@@ -77,8 +81,9 @@ export default function CheckoutPage() {
         if (!active) return;
         setPickupOffices(data.offices || []);
         setOfficeId(data.offices?.[0]?.id ?? "");
-        setDeliveryFee(data.deliveryFee ?? 14000);
+        setFallbackDeliveryFee(data.deliveryFee ?? 14000);
         setFreeDeliveryMinimum(data.freeDeliveryMinimum ?? 200000);
+        setDeliveryZones(Array.isArray(data.deliveryZones) ? data.deliveryZones : []);
         if (data.company) setCompany(data.company);
       } catch {
         if (!active) return;
@@ -125,11 +130,22 @@ export default function CheckoutPage() {
     setAccountHydrated(true);
   }, [accountLoading, accountHydrated, customer, accountAddresses]);
 
-  const shipping =
-    method === "pickup" ? 0 : subtotal >= freeDeliveryMinimum ? 0 : deliveryFee;
-  const total = subtotal + shipping;
   const selectedOffice = pickupOffices.find((office) => office.id === officeId);
   const selectedAddress = addresses.find((address) => address.id === selectedAddressId);
+  const activeDeliveryAddress =
+    addressMode === "saved" ? selectedAddress : draftAddress;
+  const selectedDistrict = (activeDeliveryAddress?.state || "").trim();
+  const matchedZone = deliveryZones.find(
+    (zone) => zone.district.toLowerCase() === selectedDistrict.toLowerCase(),
+  );
+  const districtFee = matchedZone?.fee ?? fallbackDeliveryFee;
+  const shipping = getShippingFee(method, subtotal, {
+    district: selectedDistrict,
+    zones: deliveryZones,
+    fallbackFee: fallbackDeliveryFee,
+    freeDeliveryMinimum,
+  });
+  const total = subtotal + shipping;
 
   const canContinueDelivery = useMemo(() => {
     if (method === "pickup") return Boolean(officeId);
@@ -138,11 +154,12 @@ export default function CheckoutPage() {
       draftAddress.fullName.trim() &&
         draftAddress.phone.trim() &&
         draftAddress.line1.trim() &&
-        draftAddress.city.trim(),
+        draftAddress.city.trim() &&
+        draftAddress.state.trim(),
     );
   }, [method, officeId, addressMode, selectedAddress, draftAddress]);
 
-  function useGpsLocation() {
+  async function useGpsLocation() {
     if (!navigator.geolocation) {
       setGpsStatus("GPS is not supported on this device.");
       return;
@@ -151,34 +168,105 @@ export default function CheckoutPage() {
     setGpsLoading(true);
     setGpsStatus("Finding your location...");
     setAddressMode("gps");
+    setError("");
 
     navigator.geolocation.getCurrentPosition(
-      (position) => {
+      async (position) => {
         const { latitude, longitude } = position.coords;
-        setDraftAddress({
-          ...emptyAddress,
-          id: `gps-${Date.now()}`,
-          label: "GPS location",
-          fullName: contactName || "Customer",
-          phone: contactPhone || "",
-          line1: `Near GPS pin ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
-          city: "Kigali",
-          state: "Nyarugenge",
-          lat: latitude,
-          lng: longitude,
-          isGps: true,
-        });
-        setGpsStatus(
-          `Location found: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}. Confirm or edit the address below.`,
-        );
-        setGpsLoading(false);
+        setGpsStatus("Reading district and address from your pin...");
+
+        try {
+          const response = await fetch(
+            `/api/geocode/reverse?lat=${encodeURIComponent(String(latitude))}&lng=${encodeURIComponent(String(longitude))}`,
+          );
+          const data = await response.json();
+          if (!response.ok || !data.place) {
+            throw new Error(data.error || "Could not resolve this GPS location.");
+          }
+
+          const place = data.place as {
+            line1: string;
+            line2?: string;
+            city: string;
+            state: string;
+            postalCode?: string;
+            country?: string;
+            displayName?: string;
+            province?: string;
+          };
+          const matched = data.matchedZone as
+            | { district: string; province: string; fee: number }
+            | null
+            | undefined;
+
+          const districtName = String(
+            matched?.district || place.state || "",
+          ).trim();
+          const zone =
+            matched ||
+            deliveryZones.find(
+              (item) => item.district.toLowerCase() === districtName.toLowerCase(),
+            );
+
+          setDraftAddress({
+            ...emptyAddress,
+            id: `gps-${Date.now()}`,
+            label: "GPS location",
+            fullName: contactName || "Customer",
+            phone: contactPhone || "",
+            line1: place.line1 || `Near ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+            line2: place.line2 || "",
+            city: place.city || "Kigali",
+            state: zone?.district || districtName || "Nyarugenge",
+            postalCode: place.postalCode || "00000",
+            country: place.country || "Rwanda",
+            lat: latitude,
+            lng: longitude,
+            isGps: true,
+          });
+
+          if (zone) {
+            setGpsStatus(
+              `Detected ${zone.district} (${zone.province}). Delivery fee ${formatPrice(zone.fee)}. Confirm the address and map below.`,
+            );
+          } else if (districtName) {
+            setGpsStatus(
+              `Location found near ${districtName}, but that district is not in the delivery list. Pick a supported district below.`,
+            );
+          } else {
+            setGpsStatus(
+              `Pin found. Choose your district from the list so we can match the delivery fee.`,
+            );
+          }
+        } catch (err) {
+          setDraftAddress({
+            ...emptyAddress,
+            id: `gps-${Date.now()}`,
+            label: "GPS location",
+            fullName: contactName || "Customer",
+            phone: contactPhone || "",
+            line1: `Near GPS pin ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+            city: "Kigali",
+            state: deliveryZones[0]?.district || "Nyarugenge",
+            lat: latitude,
+            lng: longitude,
+            isGps: true,
+          });
+          setGpsStatus(
+            err instanceof Error
+              ? `${err.message} Choose your district manually.`
+              : "Could not read address details. Choose your district manually.",
+          );
+        } finally {
+          setGpsLoading(false);
+        }
       },
       () => {
         setGpsStatus("Could not access GPS. Allow location permission or enter your address manually.");
         setGpsLoading(false);
         setAddressMode("new");
       },
-      { enableHighAccuracy: true, timeout: 12000 },
+      { enableHighAccuracy: true, timeout: 15000 },
     );
   }
 
@@ -186,9 +274,18 @@ export default function CheckoutPage() {
     if (
       !draftAddress.fullName.trim() ||
       !draftAddress.phone.trim() ||
-      !draftAddress.line1.trim()
+      !draftAddress.line1.trim() ||
+      !draftAddress.state.trim()
     ) {
-      setError("Please fill name, phone, and street address.");
+      setError("Please fill name, phone, street address, and district.");
+      return false;
+    }
+
+    const zoneExists = deliveryZones.some(
+      (zone) => zone.district.toLowerCase() === draftAddress.state.trim().toLowerCase(),
+    );
+    if (deliveryZones.length > 0 && !zoneExists) {
+      setError("Choose a district from the delivery list set in admin.");
       return false;
     }
 
@@ -376,7 +473,7 @@ export default function CheckoutPage() {
 
   if (!ready) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-16 text-center text-muted">
+      <div className="sl-width py-16 text-center text-muted">
         Loading checkout...
       </div>
     );
@@ -398,7 +495,7 @@ export default function CheckoutPage() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 pb-8 sm:px-6 sm:py-10 lg:px-8">
+    <div className="sl-width py-6 pb-8 sm:py-10">
       <div className="mb-6 max-w-3xl">
         <p className="text-sm font-semibold uppercase tracking-[0.16em] text-accent">Checkout</p>
         <h1 className="mt-2 text-3xl font-bold text-brand-deep sm:text-4xl">
@@ -459,7 +556,16 @@ export default function CheckoutPage() {
                     Deliver to a saved address, new address, or your GPS location.
                   </p>
                   <p className="mt-2 text-xs font-medium text-brand">
-                    From {formatPrice(deliveryFee)} · Free over {formatPrice(freeDeliveryMinimum)}
+                    Fee by district
+                    {matchedZone
+                      ? ` · ${matchedZone.district} ${formatPrice(districtFee)}`
+                      : ` · from ${formatPrice(
+                          deliveryZones.length
+                            ? Math.min(...deliveryZones.map((z) => z.fee))
+                            : fallbackDeliveryFee,
+                        )}`}
+                    {" · "}
+                    Free over {formatPrice(freeDeliveryMinimum)}
                   </p>
                 </button>
                 <button
@@ -577,6 +683,21 @@ export default function CheckoutPage() {
                           <p className="mt-1 text-sm text-muted">{address.fullName}</p>
                           <p className="mt-1 text-sm text-muted">{formatAddress(address)}</p>
                           <p className="mt-1 text-sm text-brand">{address.phone}</p>
+                          {address.state ? (
+                            <p className="mt-2 text-xs font-medium text-muted">
+                              District: {address.state}
+                              {(() => {
+                                const zone = deliveryZones.find(
+                                  (item) =>
+                                    item.district.toLowerCase() ===
+                                    address.state.toLowerCase(),
+                                );
+                                return zone
+                                  ? ` · Delivery ${formatPrice(zone.fee)}`
+                                  : "";
+                              })()}
+                            </p>
+                          ) : null}
                         </button>
                       ))}
                     </div>
@@ -587,6 +708,15 @@ export default function CheckoutPage() {
                       </h2>
                       {gpsStatus ? (
                         <p className="mt-2 text-sm text-muted">{gpsStatus}</p>
+                      ) : null}
+                      {typeof draftAddress.lat === "number" &&
+                      typeof draftAddress.lng === "number" ? (
+                        <LocationMap
+                          lat={draftAddress.lat}
+                          lng={draftAddress.lng}
+                          label={draftAddress.line1 || draftAddress.state}
+                          className="mt-4"
+                        />
                       ) : null}
                       <div className="mt-4 grid gap-3 sm:grid-cols-2">
                         <Field
@@ -619,13 +749,35 @@ export default function CheckoutPage() {
                             setDraftAddress((current) => ({ ...current, line2: value }))
                           }
                         />
-                        <Field
-                          label="District"
-                          value={draftAddress.state}
-                          onChange={(value) =>
-                            setDraftAddress((current) => ({ ...current, state: value }))
-                          }
-                        />
+                        <label className="block text-sm">
+                          <span className="mb-1.5 block font-medium text-foreground">
+                            District
+                          </span>
+                          <select
+                            value={draftAddress.state}
+                            onChange={(event) =>
+                              setDraftAddress((current) => ({
+                                ...current,
+                                state: event.target.value,
+                              }))
+                            }
+                            className="w-full rounded-xl border border-border bg-white px-3 py-2.5 text-sm text-foreground outline-none focus:border-brand"
+                            required
+                          >
+                            <option value="">Select district</option>
+                            {deliveryZones.map((zone) => (
+                              <option key={zone.district} value={zone.district}>
+                                {zone.district} ({zone.province}) — {formatPrice(zone.fee)}
+                              </option>
+                            ))}
+                          </select>
+                          {matchedZone && addressMode !== "saved" ? (
+                            <span className="mt-1.5 block text-xs text-muted">
+                              Matched delivery fee for {matchedZone.district}:{" "}
+                              {formatPrice(matchedZone.fee)}
+                            </span>
+                          ) : null}
+                        </label>
                         <Field
                           label="City"
                           value={draftAddress.city}
@@ -641,19 +793,14 @@ export default function CheckoutPage() {
                           }
                         />
                       </div>
-                      {draftAddress.lat && draftAddress.lng ? (
-                        <p className="mt-3 text-xs text-muted">
-                          GPS pin: {draftAddress.lat.toFixed(5)}, {draftAddress.lng.toFixed(5)}
-                        </p>
-                      ) : null}
                       <div className="mt-4 flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={useGpsLocation}
+                          onClick={() => void useGpsLocation()}
                           disabled={gpsLoading}
                           className="rounded-full border border-border px-4 py-2 text-sm font-semibold text-brand hover:bg-brand-soft disabled:opacity-60"
                         >
-                          {gpsLoading ? "Locating..." : "Refresh GPS"}
+                          {gpsLoading ? "Detecting location..." : "Refresh GPS"}
                         </button>
                         <button
                           type="button"
@@ -870,7 +1017,15 @@ export default function CheckoutPage() {
             </div>
             <div className="flex justify-between text-muted">
               <span>{method === "pickup" ? "Pickup" : "Delivery"}</span>
-              <span>{shipping === 0 ? "Free" : formatPrice(shipping)}</span>
+              <span>
+                {shipping === 0
+                  ? "Free"
+                  : `${formatPrice(shipping)}${
+                      method === "delivery" && selectedDistrict
+                        ? ` (${selectedDistrict})`
+                        : ""
+                    }`}
+              </span>
             </div>
           </div>
           <div className="mt-4 flex justify-between border-t border-border pt-4 text-lg font-bold">

@@ -69,10 +69,34 @@ export const defaultSavedAddresses: SavedAddress[] = [
 export const DELIVERY_FEE = 14000;
 export const FREE_DELIVERY_MINIMUM = 200000;
 
-export function getShippingFee(method: DeliveryMethod, subtotal: number) {
+export type DeliveryZoneOption = {
+  district: string;
+  province: string;
+  fee: number;
+};
+
+export function getShippingFee(
+  method: DeliveryMethod,
+  subtotal: number,
+  options?: {
+    district?: string;
+    zones?: DeliveryZoneOption[];
+    fallbackFee?: number;
+    freeDeliveryMinimum?: number;
+  },
+) {
   if (method === "pickup") return 0;
-  if (subtotal >= FREE_DELIVERY_MINIMUM) return 0;
-  return DELIVERY_FEE;
+  const freeMin = options?.freeDeliveryMinimum ?? FREE_DELIVERY_MINIMUM;
+  if (subtotal >= freeMin) return 0;
+  const fallback = options?.fallbackFee ?? DELIVERY_FEE;
+  const district = options?.district?.trim().toLowerCase() || "";
+  if (district && options?.zones?.length) {
+    const match = options.zones.find(
+      (zone) => zone.district.trim().toLowerCase() === district,
+    );
+    if (match) return Math.max(0, Math.round(match.fee));
+  }
+  return fallback;
 }
 
 export function formatAddress(address: SavedAddress) {

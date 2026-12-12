@@ -61,7 +61,7 @@ function SearchFallback() {
 
 export default function SearchPage({ searchParams }: SearchPageProps) {
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+    <div className="sl-width py-10">
       <Suspense fallback={<SearchFallback />}>
         <SearchResults searchParams={searchParams} />
       </Suspense>

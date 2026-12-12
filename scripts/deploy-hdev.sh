@@ -62,7 +62,7 @@ scp_cmd "$ENV_FILE" "${USER}@${HOST}:${REMOTE_HOME}/shared/.env"
 echo "==> Extracting release…"
 ssh_cmd "${USER}@${HOST}" bash -s <<EOF
 set -euo pipefail
-mkdir -p "${REMOTE_RELEASE}"
+mkdir -p "${REMOTE_RELEASE}" "${REMOTE_HOME}/shared/uploads"
 tar -xzf "${REMOTE_HOME}/releases/artifact-${STAMP}.tar.gz" -C "${REMOTE_RELEASE}"
 ln -sfn "${REMOTE_HOME}/shared/.env" "${REMOTE_RELEASE}/.env"
 # Point current at new release (HDEV nginx serves /home/backend-2/current)
@@ -76,6 +76,7 @@ if command -v npx >/dev/null 2>&1; then
 fi
 ls -la
 test -f server.js && test -d .next/static && echo "release looks good"
+test -d "${REMOTE_HOME}/shared/uploads" && echo "shared uploads ready"
 EOF
 
 echo "==> Done."

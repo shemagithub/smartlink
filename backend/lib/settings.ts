@@ -62,12 +62,18 @@ export const getPickupOffices = cache(async (): Promise<PickupOffice[]> => {
 });
 
 export async function getCheckoutConfig() {
-  const [company, offices] = await Promise.all([getStoreCompany(), getPickupOffices()]);
+  const { getDeliveryZones } = await import("@backend/lib/delivery");
+  const [company, offices, deliveryZones] = await Promise.all([
+    getStoreCompany(),
+    getPickupOffices(),
+    getDeliveryZones(),
+  ]);
   return {
     company,
     offices,
     deliveryFee: company.deliveryFee,
     freeDeliveryMinimum: company.freeDeliveryMinimum,
+    deliveryZones,
   };
 }
 

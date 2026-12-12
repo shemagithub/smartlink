@@ -33,7 +33,7 @@ export function CategoryCards({
 
   return (
     <section
-      className="mx-auto max-w-7xl px-0 py-5 sm:px-6 sm:py-8 lg:px-8"
+      className="sl-width px-0 sm:px-6 lg:px-8 py-5 sm:py-8"
       aria-labelledby="categories-heading"
     >
       <h2 id="categories-heading" className="sr-only">

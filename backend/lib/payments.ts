@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@backend/lib/db";
+import { resolveShippingAmount } from "@backend/lib/delivery";
 import {
   sendOrderReceivedEmail,
   sendPaymentConfirmedEmail,
@@ -159,11 +160,6 @@ export type CreatePaidOrderInput = {
 };
 
 export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
-  const total = Math.round(Number(input.total));
-  if (!Number.isInteger(total) || total < 100) {
-    throw new Error("Order total must be a whole number of at least 100 RWF.");
-  }
-
   const phone = normalizeRwandaPhone(input.contactPhone);
   const email = input.contactEmail.trim().toLowerCase();
   if (!email.includes("@")) {
@@ -173,6 +169,21 @@ export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
   const customerRef = input.id.trim();
   if (!customerRef) {
     throw new Error("Missing order reference.");
+  }
+
+  const subtotal = Math.round(input.subtotal);
+  const addressDistrict =
+    input.method === "delivery" && input.address && typeof input.address === "object"
+      ? String((input.address as { state?: unknown }).state || "")
+      : "";
+  const shipping = await resolveShippingAmount({
+    method: input.method,
+    subtotal,
+    district: addressDistrict,
+  });
+  const total = subtotal + shipping;
+  if (!Number.isInteger(total) || total < 100) {
+    throw new Error("Order total must be a whole number of at least 100 RWF.");
   }
 
   const slugs = input.items.map((item) => item.product.slug);
@@ -204,8 +215,8 @@ export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
       contactNotes: input.contactNotes?.trim() || null,
       officeJson: (input.office ?? undefined) as Prisma.InputJsonValue | undefined,
       addressJson: (input.address ?? undefined) as Prisma.InputJsonValue | undefined,
-      subtotal: Math.round(input.subtotal),
-      shipping: Math.round(input.shipping),
+      subtotal,
+      shipping,
       total,
       paymentProvider: "xentripay",
       paymentMethod: input.paymentMethod,

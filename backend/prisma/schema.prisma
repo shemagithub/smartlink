@@ -236,6 +236,20 @@ model InstallmentPhone {
   @@index([series])
 }
 
+model DeliveryZone {
+  id        String   @id @default(cuid())
+  district  String   @unique @db.VarChar(120)
+  province  String   @db.VarChar(80)
+  fee       Int
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([active, sortOrder])
+  @@index([province, sortOrder])
+}
+
 model StoreSetting {
   id                  String   @id @default("main")
   name                String

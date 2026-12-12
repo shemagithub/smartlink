@@ -1,39 +1,49 @@
 import type { MetadataRoute } from "next";
 import { getCategories, getProducts } from "@backend/lib/catalog";
-
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://smartlink.tech";
+import { getSiteUrl } from "@/lib/seo";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [categories, products] = await Promise.all([getCategories(), getProducts()]);
+  const siteUrl = getSiteUrl();
+  const now = new Date();
+
+  const [categories, products] = await Promise.all([
+    getCategories(),
+    getProducts(),
+  ]);
 
   const staticRoutes: MetadataRoute.Sitemap = [
     {
       url: siteUrl,
+      lastModified: now,
       changeFrequency: "daily",
       priority: 1,
     },
     {
       url: `${siteUrl}/shop`,
+      lastModified: now,
       changeFrequency: "daily",
-      priority: 0.9,
+      priority: 0.95,
     },
     {
       url: `${siteUrl}/installments`,
+      lastModified: now,
       changeFrequency: "weekly",
-      priority: 0.85,
+      priority: 0.9,
     },
   ];
 
-  const categoryRoutes = categories.map((category) => ({
+  const categoryRoutes: MetadataRoute.Sitemap = categories.map((category) => ({
     url: `${siteUrl}/category/${category.slug}`,
-    changeFrequency: "weekly" as const,
-    priority: 0.8,
+    lastModified: now,
+    changeFrequency: "weekly",
+    priority: 0.85,
   }));
 
-  const productRoutes = products.map((product) => ({
+  const productRoutes: MetadataRoute.Sitemap = products.map((product) => ({
     url: `${siteUrl}/product/${product.slug}`,
-    changeFrequency: "weekly" as const,
-    priority: 0.7,
+    lastModified: now,
+    changeFrequency: "weekly",
+    priority: 0.75,
   }));
 
   return [...staticRoutes, ...categoryRoutes, ...productRoutes];

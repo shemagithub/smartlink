@@ -42,7 +42,7 @@ export function Hero(content: HeroContent) {
 
   return (
     <section className="relative overflow-hidden bg-surface">
-      <div className="mx-auto grid max-w-7xl items-center gap-6 px-4 py-7 sm:gap-8 sm:px-6 sm:py-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-6 lg:px-8 lg:py-14">
+      <div className="sl-width grid items-center gap-6 py-7 sm:gap-8 sm:py-10 lg:grid-cols-[0.95fr_1.05fr] lg:gap-6 lg:py-14">
         <div className="relative z-10 max-w-xl animate-fade-up">
           <p className="text-xs font-medium tracking-wide text-muted sm:text-sm">{eyebrow}</p>
           <h1 className="mt-2 text-3xl font-bold leading-[1.1] text-brand-deep sm:mt-3 sm:text-4xl md:text-5xl lg:text-[3.4rem]">
