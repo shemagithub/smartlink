@@ -19,9 +19,22 @@ Open **Environment** and paste every line from your production env (also kept lo
 - `NEXT_PUBLIC_SITE_URL=https://smartlink.rw`
 - `NODE_ENV=production`
 - `UPLOAD_DIR=/home/backend-2/shared/uploads` (keeps logos/images across deploys)
-- Admin, SMTP, XentriPay, and `XENTRIPAY_PAYOUT_EMAIL`
+- Admin, SMTP, XentriPay (`XENTRIPAY_API_KEY`, `XENTRIPAY_API_BASE`, `XENTRIPAY_WEBHOOK_SECRET`, …)
 
-Save.
+**Critical — Build time vs runtime (HDEV checkbox):**
+
+SmartLink is deployed as a **pre-built** `artifact.tar.gz` (`node server.js`). It is **not** rebuilt on HDEV when you only change Environment.
+
+| Checkbox | When HDEV applies it |
+|----------|----------------------|
+| **Build time** ON | Next **panel build/deploy** only — **not** used by a running pre-built app |
+| **Build time** OFF (runtime) | Next **process start / Restart web** |
+
+For `XENTRIPAY_API_KEY` and almost every secret: **uncheck Build time**, leave **Restart the app after saving** checked, then **Save environment**.
+
+If Build time stays checked, checkout shows: `XentriPay is not configured. Set XENTRIPAY_API_KEY…` even though the row is visible in the panel.
+
+Only `NEXT_PUBLIC_*` (if any) need Build time, and those are already baked by GitHub Actions.
 
 One-time on SSH (creates the persistent folder):
 
@@ -143,6 +156,7 @@ NEXT_PUBLIC_SITE_URL=https://smartlink.rw ./scripts/package-hdev.sh
 ## E. Go-live checks
 
 - https://smartlink.rw/
+- https://smartlink.rw/api/health → should show `"xentripay": true`
 - https://smartlink.rw/admin
 - https://smartlink.rw/admin/finance
 - Webhook: `https://smartlink.rw/api/webhooks/xentripay`
