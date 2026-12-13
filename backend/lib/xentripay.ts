@@ -510,8 +510,9 @@ export async function validatePayoutAccount(input: {
 }
 
 /**
- * PDF §4.2 — POST /api/payment-requests
- * msisdn for MoMo is local 07XXXXXXXX (digits only).
+ * Live MoMo payouts use the single-initiate + OTP flow:
+ * POST /api/payment-requests/single/initiate → status OTP_PENDING
+ * then confirm-otp. msisdn for MoMo is local 07XXXXXXXX.
  */
 export async function initiatePayout(input: {
   customerReference: string;
@@ -546,22 +547,40 @@ export async function initiatePayout(input: {
     body.narration = input.narration.trim().slice(0, 120);
   }
 
-  const payout = await xentriRequest<PayoutResult>("/api/payment-requests", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+  const payout = await xentriRequest<PayoutResult>(
+    "/api/payment-requests/single/initiate",
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+  );
 
-  if (!payout?.internalRef && !payout?.customerReference) {
+  if (!payout?.internalRef) {
     throw new Error("XentriPay did not return a payout reference.");
   }
 
-  return {
-    ...payout,
-    internalRef: payout.internalRef || payout.customerReference,
-  };
+  return payout;
 }
 
-/** PDF §4.3 */
+export async function confirmPayout(input: {
+  internalRef: string;
+  email: string;
+  otpCode: string;
+}) {
+  const ref = encodeURIComponent(input.internalRef);
+  return xentriRequest<PayoutResult>(
+    `/api/payment-requests/single/confirm-otp?internalRef=${ref}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        email: input.email,
+        otpCode: input.otpCode.trim(),
+      }),
+    },
+  );
+}
+
+/** PDF §4.3 / dashboard status */
 export async function checkPayoutStatus(customerReference: string) {
   const ref = encodeURIComponent(customerReference);
   return xentriRequest<PayoutStatusResult>(

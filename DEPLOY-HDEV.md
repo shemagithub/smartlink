@@ -163,12 +163,15 @@ NEXT_PUBLIC_SITE_URL=https://smartlink.rw ./scripts/package-hdev.sh
 
 If checkout returns **502** / auth errors, or wallet/payouts fail:
 
-1. Set live env on HDEV **Environment**:
+1. Set live env on HDEV **Environment** with **Build time unchecked** (runtime):
    - `XENTRIPAY_API_BASE=https://xentripay.com` (or `XENTRIPAY_BASE_URL`)
-   - `XENTRIPAY_API_KEY=` active live key from the XentriPay dashboard
+   - `XENTRIPAY_API_KEY=` active live key
    - `XENTRIPAY_WEBHOOK_SECRET=` from webhook registration
-2. Auth header is `X-XENTRIPAY-KEY` (per XentriPay API docs).
-3. Restart **web** after env changes.
+   - `XENTRIPAY_PAYOUT_EMAIL=` inbox that receives payout OTPs
+   - `XENTRIPAY_BUSINESS_ACCOUNT_ID=` / `XENTRIPAY_WALLET_ID=` from the dashboard
+2. Auth header is `X-XENTRIPAY-KEY`.
+3. Admin payouts use `POST /api/admin/payouts` (not Server Actions on `/admin/*` — HDEV nginx returns 403 Access denied on those).
+4. Restart **web** after env changes.
 
 ---
 
