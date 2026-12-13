@@ -167,8 +167,8 @@ export function CheckoutSuccessClient({
   const phone2 = phones[1] || phones[0] || "";
   const place =
     live?.method === "pickup"
-      ? formatPlace(live.office) || location
-      : formatPlace(live.address);
+      ? formatPlace(live?.office) || location
+      : formatPlace(live?.address);
 
   const nextSteps = useMemo(() => {
     if (paid) {
