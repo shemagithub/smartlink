@@ -21,6 +21,7 @@ Open **Environment** and paste every line from your production env (also kept lo
 - `UPLOAD_DIR=/home/backend-2/shared/uploads` (keeps logos/images across deploys)
 - Admin, SMTP, XentriPay (`XENTRIPAY_API_KEY`, `XENTRIPAY_API_BASE`, `XENTRIPAY_WEBHOOK_SECRET`, …)
 - SMTP on the node: `SMTP_HOST=localhost` (same-server mail). Newsletter subscribe + paid receipts use this.
+- Google Search Console: `GOOGLE_SITE_VERIFICATION=8FCFkguXKZIYE6IBclFAZUJSRudQPgiImMPNUbWfyZU` (runtime). After deploy, confirm the homepage `<meta name="google-site-verification" …>` then submit `https://smartlink.rw/sitemap.xml` in Search Console.
 
 **Critical — Build time vs runtime (HDEV checkbox):**
 

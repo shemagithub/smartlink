@@ -3,9 +3,20 @@ import type { StoreCompany } from "@backend/lib/mappers";
 
 export const DEFAULT_SITE_URL = "https://smartlink.rw";
 
+/** Google Search Console HTML-tag verification for smartlink.rw */
+export const DEFAULT_GOOGLE_SITE_VERIFICATION =
+  "8FCFkguXKZIYE6IBclFAZUJSRudQPgiImMPNUbWfyZU";
+
 export function getSiteUrl() {
   const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim() || DEFAULT_SITE_URL;
   return raw.replace(/\/$/, "");
+}
+
+export function getGoogleSiteVerification() {
+  return (
+    process.env.GOOGLE_SITE_VERIFICATION?.trim() ||
+    DEFAULT_GOOGLE_SITE_VERIFICATION
+  );
 }
 
 export function absoluteUrl(path = "/") {

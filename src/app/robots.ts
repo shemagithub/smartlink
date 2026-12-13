@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: "/",
+        allow: ["/", "/shop", "/product/", "/category/", "/installments", "/track"],
         disallow: [
           "/admin",
           "/admin/",
@@ -20,6 +20,11 @@ export default function robots(): MetadataRoute.Robots {
           "/search",
           "/api/",
         ],
+      },
+      {
+        userAgent: "Googlebot",
+        allow: ["/", "/shop", "/product/", "/category/", "/installments", "/track", "/sitemap.xml"],
+        disallow: ["/admin", "/account", "/cart", "/checkout", "/api/"],
       },
       {
         userAgent: "GPTBot",

@@ -4,6 +4,7 @@ import { getStoreCompany } from "@backend/lib/settings";
 import {
   absoluteAssetUrl,
   buildRobotsIndexable,
+  getGoogleSiteVerification,
   getSiteUrl,
   storeKeywords,
 } from "@/lib/seo";
@@ -92,9 +93,9 @@ export async function generateMetadata(): Promise<Metadata> {
       apple: [{ url: logo }],
     },
     verification: {
-      google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
-      other: process.env.BING_SITE_VERIFICATION
-        ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION }
+      google: getGoogleSiteVerification(),
+      other: process.env.BING_SITE_VERIFICATION?.trim()
+        ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION.trim() }
         : undefined,
     },
   };
