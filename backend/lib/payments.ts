@@ -173,7 +173,47 @@ export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
     throw new Error("Missing order reference.");
   }
 
-  const subtotal = Math.round(input.subtotal);
+  if (!input.items.length) {
+    throw new Error("Your cart is empty.");
+  }
+
+  const slugs = [...new Set(input.items.map((item) => item.product.slug).filter(Boolean))];
+  if (slugs.length !== input.items.length) {
+    throw new Error("Each cart item must include a valid product.");
+  }
+
+  const dbProducts = await prisma.product.findMany({
+    where: { slug: { in: slugs }, active: true },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      price: true,
+      image: true,
+    },
+  });
+  const productBySlug = Object.fromEntries(dbProducts.map((row) => [row.slug, row]));
+
+  const pricedItems = input.items.map((item) => {
+    const product = productBySlug[item.product.slug];
+    if (!product) {
+      throw new Error(`"${item.product.name || item.product.slug}" is unavailable.`);
+    }
+    const quantity = Math.max(1, Math.floor(Number(item.quantity) || 0));
+    if (!Number.isFinite(quantity) || quantity < 1) {
+      throw new Error(`Invalid quantity for ${product.name}.`);
+    }
+    return {
+      productId: product.id,
+      productName: product.name,
+      productSlug: product.slug,
+      productImage: product.image || item.product.image || "",
+      unitPrice: Math.round(product.price),
+      quantity,
+    };
+  });
+
+  const subtotal = pricedItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   const addressDistrict =
     input.method === "delivery" && input.address && typeof input.address === "object"
       ? String((input.address as { state?: unknown }).state || "")
@@ -187,13 +227,6 @@ export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
   if (!Number.isInteger(total) || total < 100) {
     throw new Error("Order total must be a whole number of at least 100 RWF.");
   }
-
-  const slugs = input.items.map((item) => item.product.slug);
-  const dbProducts = await prisma.product.findMany({
-    where: { slug: { in: slugs } },
-    select: { id: true, slug: true },
-  });
-  const idBySlug = Object.fromEntries(dbProducts.map((row) => [row.slug, row.id]));
 
   const siteUrl = getSiteUrl();
   const customerFinalUrl = `${siteUrl}/checkout/success?order=${encodeURIComponent(customerRef)}`;
@@ -228,12 +261,12 @@ export async function createOrderAndStartPayment(input: CreatePaidOrderInput) {
       paymentGatewayUrl: session.checkoutUrl,
       paymentMessage: "Checkout session created. Waiting for payment.",
       items: {
-        create: input.items.map((item) => ({
-          productId: idBySlug[item.product.slug] ?? null,
-          productName: item.product.name,
-          productSlug: item.product.slug,
-          productImage: item.product.image,
-          unitPrice: item.product.price,
+        create: pricedItems.map((item) => ({
+          productId: item.productId,
+          productName: item.productName,
+          productSlug: item.productSlug,
+          productImage: item.productImage,
+          unitPrice: item.unitPrice,
           quantity: item.quantity,
         })),
       },
@@ -441,23 +474,41 @@ export async function syncOrderPaymentStatus(orderId: string) {
 
   if (!mapped) return order;
 
-  const wasUnpaid = order.paymentStatus !== "paid";
-  const updated = await prisma.order.update({
-    where: { id: order.id },
+  // Atomic paid transition — only the first winner sends the receipt email.
+  if (mapped === "paid") {
+    const paidAt = order.paidAt || new Date();
+    const result = await prisma.order.updateMany({
+      where: { id: order.id, paymentStatus: { not: "paid" } },
+      data: {
+        paymentStatus: "paid",
+        paymentRefid: resolvedRefid || order.paymentRefid,
+        paymentMessage: rawStatus || order.paymentMessage,
+        status: order.status === "pending" ? "confirmed" : order.status,
+        paidAt,
+      },
+    });
+    const updated = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    if (result.count === 1) {
+      void notifyPaymentConfirmed(updated);
+    }
+    return updated;
+  }
+
+  // Never downgrade an already-paid order if a race flipped it between reads.
+  const result = await prisma.order.updateMany({
+    where: { id: order.id, paymentStatus: { not: "paid" } },
     data: {
       paymentStatus: mapped,
       paymentRefid: resolvedRefid || order.paymentRefid,
       paymentMessage: rawStatus || order.paymentMessage,
-      status: mapped === "paid" && order.status === "pending" ? "confirmed" : order.status,
-      paidAt: mapped === "paid" ? order.paidAt || new Date() : order.paidAt,
     },
   });
 
-  if (wasUnpaid && mapped === "paid") {
-    void notifyPaymentConfirmed(updated);
+  if (result.count === 0) {
+    return prisma.order.findUniqueOrThrow({ where: { id: order.id } });
   }
 
-  return updated;
+  return prisma.order.findUniqueOrThrow({ where: { id: order.id } });
 }
 
 export async function markOrderFromWebhook(input: {
@@ -483,52 +534,69 @@ export async function markOrderFromWebhook(input: {
 
   if (!order) return null;
 
+  // Already paid: ignore late PENDING/CREATED/FAIL unless explicit reversal.
   const event = input.event.toUpperCase();
+  const isReversal = event.includes("REVERS");
+  if (order.paymentStatus === "paid" && !isReversal) {
+    return order;
+  }
+
   let paymentStatus = mapGatewayStatus(input.status);
 
   if (event.includes("SUCCESS")) paymentStatus = "paid";
-  if (event.includes("FAIL") || event.includes("REVERS")) paymentStatus = "failed";
-  if (event.includes("PENDING") || event.includes("CREATED")) {
+  if (event.includes("FAIL") || isReversal) paymentStatus = "failed";
+  if (!isReversal && (event.includes("PENDING") || event.includes("CREATED"))) {
     paymentStatus = "awaiting_payment";
   }
 
-  const wasUnpaid = order.paymentStatus !== "paid";
-
-  if (
+  const amountNote =
     typeof input.amount === "number" &&
     Number.isFinite(input.amount) &&
     input.amount > 0 &&
     input.amount !== order.total &&
     paymentStatus === "paid"
-  ) {
-    // Keep paid, but note mismatch for admin review.
-    const updated = await prisma.order.update({
-      where: { id: order.id },
+      ? `Paid via webhook (${input.event}). Amount reported: ${input.amount} RWF.`
+      : `Webhook ${input.event}`;
+
+  if (paymentStatus === "paid") {
+    const paidAt = order.paidAt || new Date();
+    const result = await prisma.order.updateMany({
+      where: { id: order.id, paymentStatus: { not: "paid" } },
       data: {
-        paymentStatus,
-        paymentMessage: `Paid via webhook (${input.event}). Amount reported: ${input.amount} RWF.`,
+        paymentStatus: "paid",
+        paymentMessage: amountNote,
         status: order.status === "pending" ? "confirmed" : order.status,
-        paidAt: order.paidAt || new Date(),
+        paidAt,
       },
     });
-    if (wasUnpaid) void notifyPaymentConfirmed(updated);
+    const updated = await prisma.order.findUniqueOrThrow({ where: { id: order.id } });
+    if (result.count === 1) {
+      void notifyPaymentConfirmed(updated);
+    }
     return updated;
   }
 
-  const updated = await prisma.order.update({
-    where: { id: order.id },
+  if (isReversal) {
+    return prisma.order.update({
+      where: { id: order.id },
+      data: {
+        paymentStatus: "failed",
+        paymentMessage: amountNote,
+      },
+    });
+  }
+
+  const result = await prisma.order.updateMany({
+    where: { id: order.id, paymentStatus: { not: "paid" } },
     data: {
       paymentStatus,
-      paymentMessage: `Webhook ${input.event}`,
-      status:
-        paymentStatus === "paid" && order.status === "pending" ? "confirmed" : order.status,
-      paidAt: paymentStatus === "paid" ? order.paidAt || new Date() : order.paidAt,
+      paymentMessage: amountNote,
     },
   });
 
-  if (wasUnpaid && paymentStatus === "paid") {
-    void notifyPaymentConfirmed(updated);
+  if (result.count === 0) {
+    return prisma.order.findUniqueOrThrow({ where: { id: order.id } });
   }
 
-  return updated;
+  return prisma.order.findUniqueOrThrow({ where: { id: order.id } });
 }

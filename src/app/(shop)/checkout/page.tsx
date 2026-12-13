@@ -436,7 +436,8 @@ export default function CheckoutPage() {
         }),
       );
 
-      // Card: docs require redirect to gatewayUrl (Urubuto). Hosted checkout is fallback.
+      // Only clear the cart after payment is confirmed, or when leaving to a hosted
+      // card/checkout page (cart is already snapshotted in sessionStorage).
       if (paymentMethod === "cc") {
         const cardUrl = data.gatewayUrl || data.redirectTo || data.checkoutUrl;
         if (cardUrl) {
@@ -459,8 +460,7 @@ export default function CheckoutPage() {
         return;
       }
 
-      // MoMo / pending: move to success page and wait for XentriPay confirmation there.
-      clearCart();
+      // MoMo / pending: keep cart until success page confirms payment.
       setPaymentHint(
         data.message ||
           "Approve the Mobile Money prompt on your phone. Confirming payment…",

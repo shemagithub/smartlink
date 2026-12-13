@@ -1,12 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ADMIN_COOKIE_NAME, readSessionFromToken } from "@backend/lib/session";
+import {
+  ADMIN_COOKIE_NAME,
+  adminCookieOptions,
+  encodeSession,
+  readSessionFromToken,
+  shouldRefreshAdminSession,
+  touchAdminSession,
+} from "@backend/lib/session";
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-pathname", pathname);
 
-  if (!pathname.startsWith("/admin")) {
+  const isAdminPage = pathname.startsWith("/admin");
+  const isAdminApi = pathname.startsWith("/api/admin");
+  if (!isAdminPage && !isAdminApi) {
     return NextResponse.next({
       request: { headers: requestHeaders },
     });
@@ -26,26 +35,58 @@ export function proxy(request: NextRequest) {
   const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
   const session = readSessionFromToken(token);
   if (!session) {
-    // Server Actions POSTs cannot follow an HTML login redirect — return 401
-    // so the client gets a clear failure instead of "unexpected response".
+    // Idle / absolute expiry or missing cookie — force login again.
+    const isApi =
+      pathname.startsWith("/api/") ||
+      (request.method !== "GET" &&
+        (request.headers.has("next-action") ||
+          request.headers.get("content-type")?.includes("multipart/form-data") ||
+          request.headers.get("content-type")?.includes("application/json")));
+
+    const expiredResponse = NextResponse.redirect(
+      new URL(`/admin/login?next=${encodeURIComponent(pathname)}&reason=expired`, request.url),
+    );
+    expiredResponse.cookies.delete(ADMIN_COOKIE_NAME);
+
+    if (isApi || pathname.startsWith("/api/")) {
+      const json = NextResponse.json(
+        { error: "Session expired. Sign in again." },
+        { status: 401 },
+      );
+      json.cookies.delete(ADMIN_COOKIE_NAME);
+      return json;
+    }
+
+    // Server Actions POSTs cannot follow an HTML login redirect.
     const isServerAction =
       request.method !== "GET" &&
       (request.headers.has("next-action") ||
         request.headers.get("content-type")?.includes("multipart/form-data"));
     if (isServerAction) {
-      return NextResponse.json(
-        { error: "Unauthorized. Sign in again." },
+      const json = NextResponse.json(
+        { error: "Session expired. Sign in again." },
         { status: 401 },
       );
+      json.cookies.delete(ADMIN_COOKIE_NAME);
+      return json;
     }
-    const loginUrl = new URL("/admin/login", request.url);
-    loginUrl.searchParams.set("next", pathname);
-    return NextResponse.redirect(loginUrl);
+
+    return expiredResponse;
   }
 
-  return NextResponse.next({
+  const response = NextResponse.next({
     request: { headers: requestHeaders },
   });
+
+  // Sliding idle window while admin keeps using the panel.
+  if (shouldRefreshAdminSession(session)) {
+    const next = touchAdminSession(session);
+    if (next) {
+      response.cookies.set(ADMIN_COOKIE_NAME, encodeSession(next), adminCookieOptions());
+    }
+  }
+
+  return response;
 }
 
 export const config = {

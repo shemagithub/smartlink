@@ -6,11 +6,12 @@ import { getCurrentCustomer } from "@backend/lib/customer-auth";
 export default async function AccountLoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; reason?: string }>;
 }) {
   const [params, customer] = await Promise.all([searchParams, getCurrentCustomer()]);
   const next = params.next?.startsWith("/") ? params.next : "/account";
   if (customer) redirect(next);
+  const sessionExpired = params.reason === "expired";
 
   return (
     <div className="relative mx-auto max-w-md">
@@ -23,6 +24,12 @@ export default async function AccountLoginPage({
         <p className="mt-2 text-sm leading-relaxed text-muted">
           Use your SmartLink account for faster checkout, saved addresses, and order history.
         </p>
+
+        {sessionExpired ? (
+          <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            Your session expired for security. Please sign in again.
+          </p>
+        ) : null}
 
         <div className="mt-6 overflow-hidden rounded-[1.4rem] border border-[#c8d5e3] bg-surface shadow-[0_18px_40px_rgba(6,25,45,0.08)]">
           <div className="h-1.5 bg-[linear-gradient(90deg,#06192d_0%,#0a2f52_50%,#c62828_100%)]" />

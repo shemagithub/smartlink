@@ -44,6 +44,9 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
     }
 
+    // Public poll endpoint: keep status/totals, redact sensitive contact PII.
+    const phone = withItems.contactPhone || "";
+    const email = withItems.contactEmail || "";
     return NextResponse.json({
       id: withItems.id,
       paymentStatus: withItems.paymentStatus,
@@ -51,8 +54,12 @@ export async function GET(request: Request) {
       status: withItems.status,
       method: withItems.method,
       contactName: withItems.contactName,
-      contactPhone: withItems.contactPhone,
-      contactEmail: withItems.contactEmail,
+      contactPhone: phone
+        ? `${phone.slice(0, Math.min(4, phone.length))}***${phone.slice(-2)}`
+        : null,
+      contactEmail: email
+        ? `${email.slice(0, 2)}***@${email.split("@")[1] || ""}`
+        : null,
       subtotal: withItems.subtotal,
       shipping: withItems.shipping,
       total: withItems.total,

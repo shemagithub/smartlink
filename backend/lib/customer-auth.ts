@@ -13,9 +13,12 @@ import {
 } from "@backend/lib/mail";
 import {
   CUSTOMER_COOKIE_NAME,
-  CUSTOMER_MAX_AGE_SECONDS,
+  createCustomerSessionPayload,
+  customerCookieOptions,
   encodeCustomerSession,
   readCustomerSessionFromToken,
+  shouldRefreshCustomerSession,
+  touchCustomerSession,
   type CustomerSessionPayload,
 } from "@backend/lib/customer-session";
 
@@ -55,22 +58,9 @@ export async function createCustomerSession(user: {
   name: string;
   avatarUrl?: string | null;
 }) {
-  const token = encodeCustomerSession({
-    sub: user.id,
-    email: user.email,
-    name: user.name,
-    avatarUrl: user.avatarUrl ?? null,
-    exp: Date.now() + CUSTOMER_MAX_AGE_SECONDS * 1000,
-  });
-
+  const token = encodeCustomerSession(createCustomerSessionPayload(user));
   const cookieStore = await cookies();
-  cookieStore.set(CUSTOMER_COOKIE_NAME, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: CUSTOMER_MAX_AGE_SECONDS,
-  });
+  cookieStore.set(CUSTOMER_COOKIE_NAME, token, customerCookieOptions());
 }
 
 export async function destroyCustomerSession() {
@@ -81,7 +71,28 @@ export async function destroyCustomerSession() {
 export async function getCustomerSession(): Promise<CustomerSessionPayload | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(CUSTOMER_COOKIE_NAME)?.value;
-  return readCustomerSessionFromToken(token);
+  const session = readCustomerSessionFromToken(token);
+  if (!session) return null;
+
+  if (shouldRefreshCustomerSession(session)) {
+    const next = touchCustomerSession(session);
+    if (!next) {
+      cookieStore.delete(CUSTOMER_COOKIE_NAME);
+      return null;
+    }
+    try {
+      cookieStore.set(
+        CUSTOMER_COOKIE_NAME,
+        encodeCustomerSession(next),
+        customerCookieOptions(),
+      );
+    } catch {
+      // Read-only cookie contexts still allow this request.
+    }
+    return next;
+  }
+
+  return session;
 }
 
 export async function getCurrentCustomer() {

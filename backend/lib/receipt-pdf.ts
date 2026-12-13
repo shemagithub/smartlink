@@ -1,6 +1,9 @@
 import "server-only";
+import { readFile } from "fs/promises";
+import { join } from "path";
 import PDFDocument from "pdfkit";
 import type { StoreCompany } from "@backend/lib/mappers";
+import { resolveUploadPath } from "@backend/lib/uploads";
 
 export type ReceiptItem = {
   name: string;
@@ -60,7 +63,50 @@ export function buildReceiptNumber(orderId: string) {
   return digits.padStart(6, "0");
 }
 
+/** Load company logo for PDFKit (PNG/JPEG). Falls back gracefully. */
+async function loadCompanyLogo(logoUrl?: string | null): Promise<Buffer | null> {
+  const candidates: string[] = [];
+  const raw = (logoUrl || "").trim();
+
+  if (raw.startsWith("/uploads/")) {
+    const uploadPath = resolveUploadPath(raw);
+    if (uploadPath) candidates.push(uploadPath);
+  } else if (raw.startsWith("/") && !raw.startsWith("//")) {
+    candidates.push(join(process.cwd(), "public", raw.replace(/^\//, "")));
+    // Standalone deploy copies public beside server.js
+    candidates.push(join(process.cwd(), raw.replace(/^\//, "")));
+  } else if (/^https?:\/\//i.test(raw)) {
+    try {
+      const response = await fetch(raw, { cache: "no-store" });
+      if (response.ok) {
+        const contentType = response.headers.get("content-type") || "";
+        if (/png|jpe?g|webp/i.test(contentType) || /\.(png|jpe?g|webp)(\?|$)/i.test(raw)) {
+          const bytes = Buffer.from(await response.arrayBuffer());
+          if (bytes.length > 32) return bytes;
+        }
+      }
+    } catch {
+      // try local fallbacks below
+    }
+  }
+
+  candidates.push(join(process.cwd(), "public", "smartlink-logo.png"));
+  candidates.push(join(process.cwd(), "smartlink-logo.png"));
+
+  for (const path of candidates) {
+    try {
+      const bytes = await readFile(path);
+      if (bytes.length > 32) return bytes;
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
+}
+
 export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
+  const logoBytes = await loadCompanyLogo(data.company.logoUrl);
+
   const doc = new PDFDocument({
     size: "A4",
     margin: 40,
@@ -72,13 +118,17 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
   });
 
   const chunks: Buffer[] = [];
-  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+  });
 
   const pageWidth = doc.page.width;
   const left = 48;
   const right = pageWidth - 48;
   const contentWidth = right - left;
-  const brandName = (data.company.shortName || "smartlink").toLowerCase();
+  const brandName = (data.company.shortName || data.company.name || "smartlink").trim();
 
   // Outer card frame
   doc
@@ -87,27 +137,48 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
     .lineWidth(1)
     .stroke();
 
-  // Logo circle + brand
-  doc.circle(left + 16, 72, 16).fill(BRAND);
-  doc
-    .fillColor("#ffffff")
-    .font("Helvetica-Bold")
-    .fontSize(7)
-    .text("smart", left + 5, 65, { width: 22, align: "center" })
-    .text("link", left + 5, 74, { width: 22, align: "center" });
+  // Company logo (or brand mark fallback) — keep clear and prominent
+  const logoSize = 48;
+  const logoX = left;
+  const logoY = 50;
+  const textLeft = left + logoSize + 14;
+
+  if (logoBytes) {
+    try {
+      doc.image(logoBytes, logoX, logoY, {
+        fit: [logoSize, logoSize],
+        align: "center",
+        valign: "center",
+      });
+    } catch {
+      doc.circle(logoX + logoSize / 2, logoY + logoSize / 2, logoSize / 2).fill(BRAND);
+      doc
+        .fillColor("#ffffff")
+        .font("Helvetica-Bold")
+        .fontSize(10)
+        .text("SL", logoX, logoY + 16, { width: logoSize, align: "center" });
+    }
+  } else {
+    doc.circle(logoX + logoSize / 2, logoY + logoSize / 2, logoSize / 2).fill(BRAND);
+    doc
+      .fillColor("#ffffff")
+      .font("Helvetica-Bold")
+      .fontSize(10)
+      .text("SL", logoX, logoY + 16, { width: logoSize, align: "center" });
+  }
 
   doc
     .fillColor(BRAND)
     .font("Helvetica-Bold")
-    .fontSize(20)
-    .text(brandName, left + 42, 58);
+    .fontSize(18)
+    .text(brandName, textLeft, 56, { width: contentWidth * 0.42, lineBreak: false });
 
   doc
     .fillColor(MUTED)
     .font("Helvetica")
     .fontSize(9)
-    .text(data.company.location || "Rwanda", left + 42, 82)
-    .text(data.company.phones[0] || "", left + 42, 94);
+    .text(data.company.location || "Rwanda", textLeft, 80)
+    .text(data.company.phones[0] || "", textLeft, 92);
 
   // RECEIPT title (right)
   doc
@@ -361,9 +432,5 @@ export async function generateReceiptPdf(data: ReceiptData): Promise<Buffer> {
     });
 
   doc.end();
-
-  return await new Promise<Buffer>((resolve, reject) => {
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
-    doc.on("error", reject);
-  });
+  return done;
 }

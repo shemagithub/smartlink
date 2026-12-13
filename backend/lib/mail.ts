@@ -160,6 +160,13 @@ export async function sendMail(payload: MailPayload) {
       text: payload.text,
       attachments: payload.attachments?.map((file) => file.filename),
     });
+    if (process.env.NODE_ENV === "production") {
+      return {
+        ok: false as const,
+        mode: "unconfigured" as const,
+        error: "SMTP is not configured in production.",
+      };
+    }
     return { ok: true as const, mode: "dev-log" as const };
   }
 

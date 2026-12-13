@@ -1,8 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { syncOrderPaymentStatus } from "@backend/lib/payments";
+import { isXentriPayConfigured } from "@backend/lib/xentripay";
 import {
   authenticateCustomer,
   createCustomerSession,
@@ -26,6 +29,21 @@ function formString(formData: FormData, key: string) {
   return String(formData.get(key) || "").trim();
 }
 
+/** Allow only same-site relative paths (blocks //evil open redirects). */
+function safeNextPath(raw: string, fallback = "/account") {
+  const value = raw.trim();
+  if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(value, "https://smartlink.rw");
+    if (parsed.origin !== "https://smartlink.rw") return fallback;
+    return `${parsed.pathname}${parsed.search}` || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export async function registerCustomerAction(
   _prev: { error?: string } | null,
   formData: FormData,
@@ -35,7 +53,7 @@ export async function registerCustomerAction(
   const phone = formString(formData, "phone");
   const password = formString(formData, "password");
   const confirm = formString(formData, "confirmPassword");
-  const next = formString(formData, "next") || "/account";
+  const next = safeNextPath(formString(formData, "next") || "/account");
 
   if (name.length < 2) return { error: "Enter your full name." };
   if (password !== confirm) return { error: "Passwords do not match." };
@@ -57,7 +75,7 @@ export async function registerCustomerAction(
     };
   }
 
-  const verifyUrl = `/account/verify?email=${encodeURIComponent(parsed.data.email)}&next=${encodeURIComponent(next.startsWith("/") ? next : "/account")}`;
+  const verifyUrl = `/account/verify?email=${encodeURIComponent(parsed.data.email)}&next=${encodeURIComponent(next)}`;
   redirect(verifyUrl);
 }
 
@@ -67,7 +85,7 @@ export async function loginCustomerAction(
 ) {
   const email = formString(formData, "email");
   const password = formString(formData, "password");
-  const next = formString(formData, "next") || "/account";
+  const next = safeNextPath(formString(formData, "next") || "/account");
 
   const parsed = credentialsSchema.safeParse({ email, password });
   if (!parsed.success) return { error: "Enter a valid email and password." };
@@ -79,19 +97,20 @@ export async function loginCustomerAction(
     if (!customer.emailVerified) {
       await issueEmailVerification(customer.id);
       redirect(
-        `/account/verify?email=${encodeURIComponent(customer.email)}&next=${encodeURIComponent(next.startsWith("/") ? next : "/account")}`,
+        `/account/verify?email=${encodeURIComponent(customer.email)}&next=${encodeURIComponent(next)}`,
       );
     }
 
     await createCustomerSession(customer);
   } catch (error) {
+    if (isRedirectError(error)) throw error;
     console.error("[loginCustomerAction]", error);
     return {
       error: "Could not sign you in right now. Please try again.",
     };
   }
 
-  redirect(next.startsWith("/") ? next : "/account");
+  redirect(next);
 }
 
 export async function verifyEmailAction(
@@ -100,7 +119,7 @@ export async function verifyEmailAction(
 ) {
   const email = formString(formData, "email");
   const code = formString(formData, "code");
-  const next = formString(formData, "next") || "/account";
+  const next = safeNextPath(formString(formData, "next") || "/account");
 
   if (!email || code.length < 4) {
     return { error: "Enter the email and 6-digit code from your inbox." };
@@ -110,12 +129,13 @@ export async function verifyEmailAction(
     const customer = await verifyCustomerEmail(email, code);
     await createCustomerSession(customer);
   } catch (error) {
+    if (isRedirectError(error)) throw error;
     return {
       error: error instanceof Error ? error.message : "Could not verify that code.",
     };
   }
 
-  redirect(next.startsWith("/") ? next : "/account");
+  redirect(next);
 }
 
 export async function resendVerificationAction(
@@ -349,6 +369,30 @@ export async function getAccountSnapshot() {
   for (const order of [...linkedOrders, ...emailOrders]) {
     byId.set(order.id, order);
   }
+
+  // Refresh a few unpaid orders so My Orders reflects gateway confirmations.
+  if (isXentriPayConfigured()) {
+    const unpaid = Array.from(byId.values())
+      .filter((order) => order.paymentStatus !== "paid" && order.paymentStatus !== "failed")
+      .slice(0, 5);
+    await Promise.all(
+      unpaid.map(async (order) => {
+        try {
+          const synced = await syncOrderPaymentStatus(order.id);
+          if (synced) {
+            const withItems = await prisma.order.findUnique({
+              where: { id: synced.id },
+              include: { items: true },
+            });
+            if (withItems) byId.set(withItems.id, withItems);
+          }
+        } catch (error) {
+          console.error("[getAccountSnapshot] payment sync", order.id, error);
+        }
+      }),
+    );
+  }
+
   const orders = Array.from(byId.values()).sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
   );

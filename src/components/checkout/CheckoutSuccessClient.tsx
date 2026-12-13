@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatPrice } from "@/data/products";
+import { useCart } from "@/components/CartProvider";
 import { cn } from "@/lib/utils";
 
 type OrderItem = {
@@ -75,10 +76,12 @@ export function CheckoutSuccessClient({
 }) {
   const searchParams = useSearchParams();
   const orderId = searchParams.get("order");
+  const { clearCart } = useCart();
   const [live, setLive] = useState<LiveOrder | null>(null);
   const [loading, setLoading] = useState(Boolean(orderId));
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [timedOut, setTimedOut] = useState(false);
 
   useEffect(() => {
     if (!orderId) {
@@ -89,6 +92,7 @@ export function CheckoutSuccessClient({
     let stopped = false;
     let tries = 0;
     let timer: number | null = null;
+    const maxTries = 100; // ~5 minutes at 3s interval
 
     async function refresh() {
       tries += 1;
@@ -107,14 +111,15 @@ export function CheckoutSuccessClient({
               : "Could not load this order yet.",
           );
           setLoading(false);
-          return "continue";
+          return tries >= maxTries ? "stop" : "continue";
         }
 
         setLive(data as LiveOrder);
         setError(null);
         setLoading(false);
 
-        if (data.paymentStatus === "paid" || data.paymentStatus === "failed") {
+        if (data.paymentStatus === "paid") {
+          clearCart();
           try {
             sessionStorage.setItem(
               "smartlink-last-order",
@@ -134,9 +139,36 @@ export function CheckoutSuccessClient({
           }
           return "stop";
         }
+
+        if (data.paymentStatus === "failed") {
+          try {
+            sessionStorage.setItem(
+              "smartlink-last-order",
+              JSON.stringify({
+                id: data.id,
+                method: data.method,
+                total: data.total,
+                paymentMethod: data.paymentMethod,
+                paymentStatus: data.paymentStatus,
+              }),
+            );
+          } catch {
+            // ignore storage errors
+          }
+          return "stop";
+        }
+
+        if (tries >= maxTries) {
+          setTimedOut(true);
+          return "stop";
+        }
       } catch {
         if (!stopped && tries > 2) {
           setError("Still checking payment status…");
+        }
+        if (tries >= maxTries) {
+          setTimedOut(true);
+          return "stop";
         }
       }
       return "continue";
@@ -157,7 +189,7 @@ export function CheckoutSuccessClient({
       stopped = true;
       if (timer) window.clearInterval(timer);
     };
-  }, [orderId]);
+  }, [orderId, clearCart]);
 
   const paymentStatus = live?.paymentStatus || "awaiting_payment";
   const paid = paymentStatus === "paid";
@@ -439,11 +471,23 @@ export function CheckoutSuccessClient({
           </>
         ) : (
           <>
+            {live?.checkoutUrl ? (
+              <a
+                href={live.checkoutUrl}
+                className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white hover:bg-accent-hover"
+              >
+                Continue payment
+              </a>
+            ) : null}
             <Link
               href={`/checkout/success?order=${encodeURIComponent(orderId)}`}
-              className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white hover:bg-accent-hover"
+              className={
+                live?.checkoutUrl
+                  ? "rounded-full border border-border px-6 py-3 text-sm font-semibold text-brand"
+                  : "rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white hover:bg-accent-hover"
+              }
             >
-              Keep waiting here
+              {timedOut ? "Refresh status" : "Keep waiting here"}
             </Link>
             <Link
               href="/account/orders"

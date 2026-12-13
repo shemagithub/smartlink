@@ -5,10 +5,11 @@ import { getStoreCompany } from "@backend/lib/settings";
 export default async function AdminLoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; reason?: string }>;
 }) {
   const [params, company] = await Promise.all([searchParams, getStoreCompany()]);
   const logo = company.logoUrl || "/smartlink-logo.png";
+  const sessionExpired = params.reason === "expired";
 
   return (
     <div className="admin-app relative flex min-h-screen items-center justify-center overflow-hidden bg-[#08111f] px-4">
@@ -30,6 +31,12 @@ export default async function AdminLoginPage({
         <p className="mt-2 text-sm text-white/55">
           Sign in to manage products, orders, logo, and store settings.
         </p>
+
+        {sessionExpired ? (
+          <p className="mt-4 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-100">
+            Your session expired for security. Please sign in again.
+          </p>
+        ) : null}
 
         {params.error ? (
           <p className="mt-4 rounded-xl border border-red-400/30 bg-red-500/10 px-3 py-2 text-sm text-red-200">
