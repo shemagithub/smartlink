@@ -7,6 +7,9 @@ export const DEFAULT_SITE_URL = "https://smartlink.rw";
 export const DEFAULT_GOOGLE_SITE_VERIFICATION =
   "8FCFkguXKZIYE6IBclFAZUJSRudQPgiImMPNUbWfyZU";
 
+/** Google Tag Manager / Analytics container */
+export const DEFAULT_GTM_ID = "GTM-56N2PFJC";
+
 export function getSiteUrl() {
   const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim() || DEFAULT_SITE_URL;
   return raw.replace(/\/$/, "");
@@ -17,6 +20,15 @@ export function getGoogleSiteVerification() {
     process.env.GOOGLE_SITE_VERIFICATION?.trim() ||
     DEFAULT_GOOGLE_SITE_VERIFICATION
   );
+}
+
+export function getGtmId() {
+  const raw =
+    process.env.NEXT_PUBLIC_GTM_ID?.trim() ||
+    process.env.GTM_ID?.trim() ||
+    DEFAULT_GTM_ID;
+  if (!raw || raw === "off" || raw === "false") return "";
+  return raw;
 }
 
 export function absoluteUrl(path = "/") {

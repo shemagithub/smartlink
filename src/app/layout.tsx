@@ -2,6 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { Outfit, Space_Grotesk } from "next/font/google";
 import { getStoreCompany } from "@backend/lib/settings";
 import {
+  GoogleTag,
+  GoogleTagNoscript,
+} from "@/components/analytics/GoogleTag";
+import {
   absoluteAssetUrl,
   buildRobotsIndexable,
   getGoogleSiteVerification,
@@ -131,7 +135,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           }}
         />
       </head>
-      <body className="flex min-h-full flex-col font-sans">{children}</body>
+      <body className="flex min-h-full flex-col font-sans">
+        <GoogleTagNoscript />
+        <GoogleTag />
+        {children}
+      </body>
     </html>
   );
 }
