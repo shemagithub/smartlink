@@ -74,7 +74,7 @@ async function loadCompanyLogo(logoUrl?: string | null): Promise<Buffer | null> 
   } else if (raw.startsWith("/") && !raw.startsWith("//")) {
     candidates.push(join(process.cwd(), "public", raw.replace(/^\//, "")));
     // Standalone deploy copies public beside server.js
-    candidates.push(join(process.cwd(), raw.replace(/^\//, "")));
+    candidates.push(join(/*turbopackIgnore: true*/ process.cwd(), raw.replace(/^\//, "")));
   } else if (/^https?:\/\//i.test(raw)) {
     try {
       const response = await fetch(raw, { cache: "no-store" });

@@ -15,8 +15,8 @@ export function resolveUploadPath(urlPath: string) {
   const cleaned = urlPath.replace(/^\/+/, "").replace(/^uploads\/?/, "");
   if (!cleaned || cleaned.includes("\0")) return null;
 
-  const root = resolve(getUploadDir());
-  const absolute = resolve(root, cleaned);
+  const root = resolve(/*turbopackIgnore: true*/ getUploadDir());
+  const absolute = resolve(/*turbopackIgnore: true*/ root, cleaned);
   const prefix = root.endsWith(sep) ? root : root + sep;
   if (absolute !== root && !absolute.startsWith(prefix)) return null;
   // Reject path segments that normalize away (e.g. ..)
