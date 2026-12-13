@@ -1,7 +1,22 @@
+import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAccountSnapshot } from "@backend/actions/customer";
 import { formatPrice } from "@/data/products";
+import { cn } from "@/lib/utils";
+
+function paymentBadge(status: string) {
+  if (status === "paid") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+  if (status === "failed") return "bg-red-50 text-red-700 border-red-200";
+  return "bg-amber-50 text-amber-800 border-amber-200";
+}
+
+function paymentLabel(status: string) {
+  if (status === "paid") return "Paid";
+  if (status === "failed") return "Failed";
+  if (status === "awaiting_payment") return "Awaiting payment";
+  return status.replace(/_/g, " ");
+}
 
 export default async function AccountOrdersPage() {
   const snapshot = await getAccountSnapshot();
@@ -15,8 +30,10 @@ export default async function AccountOrdersPage() {
         <Link href="/account" className="text-sm font-semibold text-brand">
           ← Back to account
         </Link>
-        <h1 className="mt-2 font-display text-3xl font-bold text-brand-deep">Orders</h1>
-        <p className="mt-1 text-sm text-muted">Orders placed while signed in appear here.</p>
+        <h1 className="mt-2 font-display text-3xl font-bold text-brand-deep">My orders</h1>
+        <p className="mt-1 text-sm text-muted">
+          Every order placed while signed in, plus guest checkouts using your account email.
+        </p>
       </div>
 
       {orders.length === 0 ? (
@@ -30,43 +47,87 @@ export default async function AccountOrdersPage() {
           </Link>
         </div>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-4">
           {orders.map((order) => (
             <li key={order.id} className="rounded-2xl border border-border bg-surface p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="font-bold text-brand-deep">{order.id}</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                    Order number
+                  </p>
+                  <p className="mt-1 font-mono text-base font-bold text-brand-deep sm:text-lg">
+                    {order.id}
+                  </p>
                   <p className="mt-1 text-xs text-muted">
-                    {new Date(order.createdAt).toLocaleString()} · {order.method}
+                    {new Date(order.createdAt).toLocaleString()} ·{" "}
+                    {order.method === "pickup" ? "Pickup" : "Delivery"} ·{" "}
+                    {order.paymentMethod === "cc" ? "Card" : "Mobile Money"}
                   </p>
                 </div>
                 <div className="text-right">
                   <p className="font-bold text-brand-deep">{formatPrice(order.total)}</p>
-                  <p className="text-xs capitalize text-muted">
-                    {order.paymentStatus} · {order.status}
+                  <span
+                    className={cn(
+                      "mt-2 inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide",
+                      paymentBadge(order.paymentStatus),
+                    )}
+                  >
+                    {paymentLabel(order.paymentStatus)}
+                  </span>
+                  <p className="mt-1 text-xs capitalize text-muted">
+                    Fulfillment: {order.status}
                   </p>
                 </div>
               </div>
-              <ul className="mt-3 space-y-1 border-t border-border pt-3">
+
+              <ul className="mt-4 space-y-3 border-t border-border pt-4">
                 {order.items.map((item) => (
-                  <li key={item.id} className="flex justify-between gap-3 text-sm">
-                    <span className="text-brand-deep">
-                      {item.productName} × {item.quantity}
-                    </span>
-                    <span className="text-muted">
+                  <li key={item.id} className="flex items-center gap-3 text-sm">
+                    <div className="relative h-12 w-12 overflow-hidden rounded-xl border border-border bg-brand-soft">
+                      {item.productImage ? (
+                        <Image
+                          src={item.productImage}
+                          alt={item.productName}
+                          fill
+                          className="object-cover"
+                          sizes="48px"
+                          unoptimized={item.productImage.startsWith("/uploads/")}
+                        />
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold text-brand-deep">
+                        {item.productName}
+                      </p>
+                      <p className="text-xs text-muted">Qty {item.quantity}</p>
+                    </div>
+                    <span className="font-medium text-brand-deep">
                       {formatPrice(item.unitPrice * item.quantity)}
                     </span>
                   </li>
                 ))}
               </ul>
-              {order.paymentStatus === "paid" ? (
+
+              <div className="mt-4 flex flex-wrap gap-3">
                 <Link
-                  href={`/checkout/success?order=${order.id}`}
-                  className="mt-3 inline-block text-sm font-semibold text-brand"
+                  href={`/checkout/success?order=${encodeURIComponent(order.id)}`}
+                  className="text-sm font-semibold text-brand"
                 >
-                  View receipt
+                  {order.paymentStatus === "paid"
+                    ? "View confirmation / receipt"
+                    : order.paymentStatus === "awaiting_payment"
+                      ? "Check payment status"
+                      : "View order details"}
                 </Link>
-              ) : null}
+                {order.items[0]?.productSlug ? (
+                  <Link
+                    href={`/product/${order.items[0].productSlug}`}
+                    className="text-sm font-semibold text-muted hover:text-brand"
+                  >
+                    Buy again
+                  </Link>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>

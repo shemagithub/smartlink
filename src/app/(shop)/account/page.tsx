@@ -110,7 +110,12 @@ export default async function AccountPage({
 
       <section className="rounded-2xl border border-border bg-surface p-5 sm:p-6">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-brand-deep">Recent orders</h2>
+          <div>
+            <h2 className="text-lg font-bold text-brand-deep">Your orders</h2>
+            <p className="mt-1 text-sm text-muted">
+              {orders.length} order{orders.length === 1 ? "" : "s"} on this account
+            </p>
+          </div>
           <Link href="/account/orders" className="text-sm font-semibold text-brand">
             View all
           </Link>
@@ -119,20 +124,28 @@ export default async function AccountPage({
           <p className="mt-4 text-sm text-muted">No orders yet. Browse the shop to get started.</p>
         ) : (
           <ul className="mt-4 divide-y divide-border">
-            {orders.slice(0, 3).map((order) => (
+            {orders.slice(0, 5).map((order) => (
               <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div>
-                  <p className="font-semibold text-brand-deep">{order.id}</p>
+                  <p className="font-mono text-sm font-semibold text-brand-deep">{order.id}</p>
                   <p className="text-xs text-muted">
                     {new Date(order.createdAt).toLocaleString()} · {order.items.length} item
-                    {order.items.length === 1 ? "" : "s"}
+                    {order.items.length === 1 ? "" : "s"} ·{" "}
+                    {order.method === "pickup" ? "Pickup" : "Delivery"}
                   </p>
                 </div>
                 <div className="text-right">
                   <p className="font-semibold text-brand-deep">{formatPrice(order.total)}</p>
-                  <p className="text-xs capitalize text-muted">
-                    {order.paymentStatus} · {order.status}
-                  </p>
+                  <Link
+                    href={`/checkout/success?order=${encodeURIComponent(order.id)}`}
+                    className="text-xs font-semibold capitalize text-brand"
+                  >
+                    {order.paymentStatus === "paid"
+                      ? "Paid · view receipt"
+                      : order.paymentStatus === "awaiting_payment"
+                        ? "Awaiting payment · check status"
+                        : `${order.paymentStatus} · details`}
+                  </Link>
                 </div>
               </li>
             ))}

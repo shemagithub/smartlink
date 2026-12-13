@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { prisma } from "@backend/lib/db";
 import { syncOrderPaymentStatus } from "@backend/lib/payments";
 import { isXentriPayConfigured } from "@backend/lib/xentripay";
 
@@ -11,29 +12,65 @@ export async function GET(request: Request) {
   }
 
   try {
-    if (!isXentriPayConfigured()) {
-      return NextResponse.json({ error: "XentriPay is not configured." }, { status: 503 });
-    }
+    let order =
+      (isXentriPayConfigured()
+        ? await syncOrderPaymentStatus(orderId)
+        : null) ||
+      (await prisma.order.findUnique({
+        where: { id: orderId },
+      }));
 
-    const order = await syncOrderPaymentStatus(orderId);
     if (!order) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
     }
 
+    const withItems = await prisma.order.findUnique({
+      where: { id: order.id },
+      include: {
+        items: {
+          select: {
+            id: true,
+            productName: true,
+            productSlug: true,
+            productImage: true,
+            unitPrice: true,
+            quantity: true,
+          },
+        },
+      },
+    });
+
+    if (!withItems) {
+      return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    }
+
     return NextResponse.json({
-      id: order.id,
-      paymentStatus: order.paymentStatus,
-      paymentMethod: order.paymentMethod,
-      status: order.status,
-      total: order.total,
-      paidAt: order.paidAt,
-      message: order.paymentMessage,
-      checkoutUrl: order.paymentGatewayUrl,
+      id: withItems.id,
+      paymentStatus: withItems.paymentStatus,
+      paymentMethod: withItems.paymentMethod,
+      status: withItems.status,
+      method: withItems.method,
+      contactName: withItems.contactName,
+      contactPhone: withItems.contactPhone,
+      contactEmail: withItems.contactEmail,
+      subtotal: withItems.subtotal,
+      shipping: withItems.shipping,
+      total: withItems.total,
+      paidAt: withItems.paidAt,
+      createdAt: withItems.createdAt,
+      message: withItems.paymentMessage,
+      checkoutUrl: withItems.paymentGatewayUrl,
+      office: withItems.officeJson,
+      address: withItems.addressJson,
+      items: withItems.items,
     });
   } catch (error) {
     console.error("[payments/status]", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Could not check payment status." },
+      {
+        error:
+          error instanceof Error ? error.message : "Could not check payment status.",
+      },
       { status: 500 },
     );
   }

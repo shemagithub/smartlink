@@ -309,7 +309,9 @@ export async function getAccountSnapshot() {
   const customer = await getCurrentCustomer();
   if (!customer) return null;
 
-  const [addresses, orders] = await Promise.all([
+  const email = customer.email.trim().toLowerCase();
+
+  const [addresses, linkedOrders, emailOrders] = await Promise.all([
     prisma.customerAddress.findMany({
       where: { customerId: customer.id },
       orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
@@ -317,10 +319,39 @@ export async function getAccountSnapshot() {
     prisma.order.findMany({
       where: { customerId: customer.id },
       orderBy: { createdAt: "desc" },
-      take: 10,
+      take: 100,
+      include: { items: true },
+    }),
+    // Guest checkouts placed with the same email (before/while signed out).
+    prisma.order.findMany({
+      where: {
+        customerId: null,
+        contactEmail: email,
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
       include: { items: true },
     }),
   ]);
+
+  // Attach orphan guest orders to this account for future visits.
+  if (emailOrders.length > 0) {
+    await prisma.order.updateMany({
+      where: {
+        customerId: null,
+        contactEmail: email,
+      },
+      data: { customerId: customer.id },
+    });
+  }
+
+  const byId = new Map<string, (typeof linkedOrders)[number]>();
+  for (const order of [...linkedOrders, ...emailOrders]) {
+    byId.set(order.id, order);
+  }
+  const orders = Array.from(byId.values()).sort(
+    (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+  );
 
   return { customer, addresses, orders };
 }

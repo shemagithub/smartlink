@@ -459,12 +459,13 @@ export default function CheckoutPage() {
         return;
       }
 
-      // MoMo: prompt is on the phone; stay here and poll until SUCCESS.
+      // MoMo / pending: move to success page and wait for XentriPay confirmation there.
+      clearCart();
       setPaymentHint(
         data.message ||
-          "Approve the Mobile Money prompt on your phone. You can also dial *182*7*1# to check pending payments.",
+          "Approve the Mobile Money prompt on your phone. Confirming payment…",
       );
-      setPendingOrderId(order.id);
+      router.push(`/checkout/success?order=${encodeURIComponent(order.id)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not start payment. Please try again.");
       setSubmitting(false);
