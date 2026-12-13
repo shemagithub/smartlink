@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatPrice } from "@/data/products";
 import { useCart } from "@/components/CartProvider";
@@ -36,6 +36,8 @@ type LiveOrder = {
   office?: Record<string, unknown> | null;
   address?: Record<string, unknown> | null;
   items?: OrderItem[];
+  checkedAt?: string;
+  synced?: boolean;
 };
 
 function statusLabel(paymentStatus: string) {
@@ -67,6 +69,13 @@ function formatPlace(value: unknown) {
   return parts.length ? parts.join(", ") : null;
 }
 
+function pollDelayMs(tryCount: number) {
+  // Fast realtime checks first, then gentle backoff.
+  if (tryCount <= 20) return 1500;
+  if (tryCount <= 40) return 2500;
+  return 4000;
+}
+
 export function CheckoutSuccessClient({
   location,
   phones,
@@ -79,30 +88,52 @@ export function CheckoutSuccessClient({
   const { clearCart } = useCart();
   const [live, setLive] = useState<LiveOrder | null>(null);
   const [loading, setLoading] = useState(Boolean(orderId));
+  const [checking, setChecking] = useState(Boolean(orderId));
   const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [timedOut, setTimedOut] = useState(false);
+  const [justPaid, setJustPaid] = useState(false);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const [watchEpoch, setWatchEpoch] = useState(0);
+  const paidHandled = useRef(false);
+  const triesRef = useRef(0);
 
-  useEffect(() => {
-    if (!orderId) {
-      setLoading(false);
-      return;
+  const persistOrder = useCallback((data: LiveOrder) => {
+    try {
+      sessionStorage.setItem(
+        "smartlink-last-order",
+        JSON.stringify({
+          id: data.id,
+          method: data.method,
+          contactName: data.contactName,
+          contactPhone: data.contactPhone,
+          contactEmail: data.contactEmail,
+          total: data.total,
+          paymentMethod: data.paymentMethod,
+          paymentStatus: data.paymentStatus,
+        }),
+      );
+    } catch {
+      // ignore storage errors
     }
+  }, []);
 
-    let stopped = false;
-    let tries = 0;
-    let timer: number | null = null;
-    const maxTries = 100; // ~5 minutes at 3s interval
+  const refresh = useCallback(
+    async (opts?: { force?: boolean }) => {
+      if (!orderId) return "stop" as const;
+      triesRef.current += 1;
+      const tries = triesRef.current;
+      setChecking(true);
 
-    async function refresh() {
-      tries += 1;
       try {
-        const response = await fetch(
-          `/api/payments/status?order=${encodeURIComponent(orderId!)}`,
-          { cache: "no-store" },
-        );
-        const data = await response.json().catch(() => ({}));
-        if (stopped) return "stop";
+        const url = new URL("/api/payments/status", window.location.origin);
+        url.searchParams.set("order", orderId);
+        if (opts?.force) url.searchParams.set("force", "1");
+
+        const response = await fetch(url.toString(), { cache: "no-store" });
+        const data = (await response.json().catch(() => ({}))) as LiveOrder & {
+          error?: string;
+        };
 
         if (!response.ok) {
           setError(
@@ -111,85 +142,110 @@ export function CheckoutSuccessClient({
               : "Could not load this order yet.",
           );
           setLoading(false);
-          return tries >= maxTries ? "stop" : "continue";
+          setChecking(false);
+          return tries >= 120 ? ("stop" as const) : ("continue" as const);
         }
 
-        setLive(data as LiveOrder);
+        setLive(data);
         setError(null);
         setLoading(false);
+        setLastCheckedAt(data.checkedAt || new Date().toISOString());
 
         if (data.paymentStatus === "paid") {
-          clearCart();
-          try {
-            sessionStorage.setItem(
-              "smartlink-last-order",
-              JSON.stringify({
-                id: data.id,
-                method: data.method,
-                contactName: data.contactName,
-                contactPhone: data.contactPhone,
-                contactEmail: data.contactEmail,
-                total: data.total,
-                paymentMethod: data.paymentMethod,
-                paymentStatus: data.paymentStatus,
-              }),
-            );
-          } catch {
-            // ignore storage errors
+          if (!paidHandled.current) {
+            paidHandled.current = true;
+            setJustPaid(true);
+            clearCart();
+            persistOrder(data);
           }
-          return "stop";
+          setChecking(false);
+          setTimedOut(false);
+          return "stop" as const;
         }
 
         if (data.paymentStatus === "failed") {
-          try {
-            sessionStorage.setItem(
-              "smartlink-last-order",
-              JSON.stringify({
-                id: data.id,
-                method: data.method,
-                total: data.total,
-                paymentMethod: data.paymentMethod,
-                paymentStatus: data.paymentStatus,
-              }),
-            );
-          } catch {
-            // ignore storage errors
-          }
-          return "stop";
+          persistOrder(data);
+          setChecking(false);
+          return "stop" as const;
         }
 
-        if (tries >= maxTries) {
+        if (tries >= 120) {
           setTimedOut(true);
-          return "stop";
+          setChecking(false);
+          return "stop" as const;
         }
+
+        setChecking(false);
+        return "continue" as const;
       } catch {
-        if (!stopped && tries > 2) {
-          setError("Still checking payment status…");
+        if (tries > 2) {
+          setError("Still checking payment with XentriPay…");
         }
-        if (tries >= maxTries) {
+        setChecking(false);
+        if (tries >= 120) {
           setTimedOut(true);
-          return "stop";
+          return "stop" as const;
         }
+        return "continue" as const;
       }
-      return "continue";
+    },
+    [clearCart, orderId, persistOrder],
+  );
+
+  useEffect(() => {
+    if (!orderId) {
+      setLoading(false);
+      setChecking(false);
+      return;
     }
 
-    void (async () => {
-      const first = await refresh();
-      if (stopped || first === "stop") return;
-      timer = window.setInterval(() => {
-        setElapsed((value) => value + 3);
-        void refresh().then((next) => {
-          if (next === "stop" && timer) window.clearInterval(timer);
-        });
-      }, 3000);
-    })();
+    let stopped = false;
+    let timer: number | null = null;
+    let tickTimer: number | null = null;
+    const startedAt = Date.now();
+
+    tickTimer = window.setInterval(() => {
+      setElapsed(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+
+    async function loop() {
+      const next = await refresh();
+      if (stopped || next === "stop") return;
+      const delay = pollDelayMs(triesRef.current);
+      timer = window.setTimeout(() => {
+        void loop();
+      }, delay);
+    }
+
+    void loop();
+
+    function onVisible() {
+      if (document.visibilityState === "visible" && !paidHandled.current) {
+        void refresh({ force: true });
+      }
+    }
+    function onFocus() {
+      if (!paidHandled.current) void refresh({ force: true });
+    }
+
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
 
     return () => {
       stopped = true;
-      if (timer) window.clearInterval(timer);
+      if (timer) window.clearTimeout(timer);
+      if (tickTimer) window.clearInterval(tickTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [orderId, clearCart]);
+  }, [orderId, refresh, watchEpoch]);
+
+  const checkNow = useCallback(() => {
+    setTimedOut(false);
+    triesRef.current = 0;
+    setWatchEpoch((value) => value + 1);
+    void refresh({ force: true });
+  }, [refresh]);
 
   const paymentStatus = live?.paymentStatus || "awaiting_payment";
   const paid = paymentStatus === "paid";
@@ -202,16 +258,48 @@ export function CheckoutSuccessClient({
       ? formatPlace(live?.office) || location
       : formatPlace(live?.address);
 
+  const processSteps = useMemo(() => {
+    if (paid) {
+      return [
+        { label: "Payment received", done: true },
+        { label: "Order confirmed", done: true },
+        { label: "Receipt email queued", done: true },
+        {
+          label:
+            live?.method === "pickup"
+              ? "Preparing for store pickup"
+              : "Preparing for delivery",
+          done: live?.status === "confirmed" || live?.status === "preparing",
+        },
+      ];
+    }
+    if (failed) {
+      return [
+        { label: "Payment started", done: true },
+        { label: "Payment failed / cancelled", done: true },
+        { label: "No charge completed", done: true },
+      ];
+    }
+    return [
+      { label: "Order created", done: Boolean(live) },
+      { label: "Waiting for MoMo / card approval", done: false, active: true },
+      { label: "Realtime XentriPay check", done: false, active: checking },
+      { label: "Confirm paid + send receipt", done: false },
+    ];
+  }, [checking, failed, live, paid]);
+
   const nextSteps = useMemo(() => {
     if (paid) {
       return live?.method === "pickup"
         ? [
             "Keep your order number ready at pickup.",
             `Visit ${place || location} during store hours.`,
+            "Check your email for the PDF receipt.",
             "We may call the phone on your order when it is ready.",
           ]
         : [
             "We will prepare your order for delivery.",
+            "Check your email for the PDF receipt.",
             "Our team may call to confirm the address and timing.",
             "Keep your phone on for delivery updates.",
           ];
@@ -226,7 +314,8 @@ export function CheckoutSuccessClient({
     return [
       "Approve the MoMo prompt on your phone if it is still open.",
       "You can dial *182*7*1# to open pending MTN payments.",
-      "This page refreshes automatically when XentriPay confirms payment.",
+      "This page checks XentriPay in realtime — leave it open.",
+      "When paid, we confirm the order and email your receipt automatically.",
     ];
   }, [failed, live?.method, location, paid, phone1, place]);
 
@@ -268,16 +357,18 @@ export function CheckoutSuccessClient({
         </p>
         <h1 className="mt-3 text-3xl font-bold text-brand-deep sm:text-4xl">
           {paid
-            ? "Payment confirmed"
+            ? justPaid
+              ? "Payment confirmed — thank you"
+              : "Payment confirmed"
             : failed
               ? "Payment was not completed"
               : "Waiting for payment confirmation"}
         </h1>
         <p className="mt-3 text-muted">
           {waiting
-            ? "Stay on this page while we confirm your XentriPay payment."
+            ? "Stay on this page. We check XentriPay in realtime and continue the order as soon as payment is paid."
             : paid
-              ? "Thank you for shopping with SmartLink. Save your order number below."
+              ? "Your order is confirmed. Receipt email and fulfillment continue automatically."
               : "You can try again or contact support."}
         </p>
       </div>
@@ -302,23 +393,59 @@ export function CheckoutSuccessClient({
                   : "bg-amber-50 text-amber-800",
             )}
           >
-            {waiting ? "Checking…" : statusLabel(paymentStatus)}
+            {waiting ? (checking ? "Checking now…" : "Live watch") : statusLabel(paymentStatus)}
           </div>
         </div>
 
         {waiting ? (
-          <div className="mt-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm text-amber-950">
-            <span className="mt-0.5 inline-block h-4 w-4 animate-spin rounded-full border-2 border-amber-500 border-t-transparent" />
-            <div>
-              <p className="font-semibold">Confirming your payment</p>
-              <p className="mt-1 text-amber-900/80">
-                {live?.message ||
-                  "Approve the prompt on your phone. We will show the paid receipt as soon as XentriPay confirms it."}
-              </p>
-              <p className="mt-1 text-xs text-amber-800/70">
-                Checking every few seconds{elapsed ? ` · ${elapsed}s elapsed` : ""}.
-              </p>
+          <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 text-left text-sm text-amber-950">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 inline-block h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-amber-500 border-t-transparent" />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">Realtime payment check</p>
+                <p className="mt-1 text-amber-900/80">
+                  {live?.message ||
+                    "Approve the prompt on your phone. The moment XentriPay marks this paid, we confirm the order and email your receipt."}
+                </p>
+                <p className="mt-2 text-xs text-amber-800/70">
+                  Watching live · {elapsed}s elapsed
+                  {lastCheckedAt
+                    ? ` · last check ${new Date(lastCheckedAt).toLocaleTimeString()}`
+                    : ""}
+                  {timedOut ? " · paused — tap Check now" : ""}
+                </p>
+              </div>
             </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={checkNow}
+                disabled={checking}
+                className="rounded-full bg-amber-900 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-950 disabled:opacity-60"
+              >
+                {checking ? "Checking…" : "Check now"}
+              </button>
+              {live?.checkoutUrl ? (
+                <a
+                  href={live.checkoutUrl}
+                  className="rounded-full border border-amber-300 bg-white px-4 py-2 text-xs font-semibold text-amber-950"
+                >
+                  Continue payment page
+                </a>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {paid ? (
+          <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-left text-sm text-emerald-950">
+            <p className="font-semibold">
+              {justPaid ? "Paid just now — process continuing" : "Payment received"}
+            </p>
+            <p className="mt-1 text-emerald-900/80">
+              Order confirmed. Your PDF receipt is emailed to the address used at checkout.
+              Track progress anytime under My orders.
+            </p>
           </div>
         ) : null}
 
@@ -329,6 +456,25 @@ export function CheckoutSuccessClient({
         {loading && !live ? (
           <p className="mt-5 text-sm text-muted">Loading order details…</p>
         ) : null}
+
+        <div className="mt-5 grid gap-2 sm:grid-cols-2">
+          {processSteps.map((step) => (
+            <div
+              key={step.label}
+              className={cn(
+                "rounded-xl border px-3 py-2 text-left text-sm",
+                step.done
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  : "active" in step && step.active
+                    ? "border-amber-200 bg-amber-50 text-amber-950"
+                    : "border-border bg-brand-soft/30 text-brand-deep/70",
+              )}
+            >
+              <span className="mr-2 font-bold">{step.done ? "✓" : "active" in step && step.active ? "●" : "○"}</span>
+              {step.label}
+            </div>
+          ))}
+        </div>
 
         {live ? (
           <div className="mt-5 grid gap-5 sm:grid-cols-2">
@@ -479,16 +625,17 @@ export function CheckoutSuccessClient({
                 Continue payment
               </a>
             ) : null}
-            <Link
-              href={`/checkout/success?order=${encodeURIComponent(orderId)}`}
+            <button
+              type="button"
+              onClick={checkNow}
               className={
                 live?.checkoutUrl
                   ? "rounded-full border border-border px-6 py-3 text-sm font-semibold text-brand"
                   : "rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white hover:bg-accent-hover"
               }
             >
-              {timedOut ? "Refresh status" : "Keep waiting here"}
-            </Link>
+              {checking ? "Checking…" : timedOut ? "Resume live check" : "Check payment now"}
+            </button>
             <Link
               href="/account/orders"
               className="rounded-full border border-border px-6 py-3 text-sm font-semibold text-brand"

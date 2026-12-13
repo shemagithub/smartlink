@@ -6,22 +6,31 @@ import { isXentriPayConfigured } from "@backend/lib/xentripay";
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const orderId = searchParams.get("order");
+  const force = searchParams.get("force") === "1";
 
   if (!orderId) {
     return NextResponse.json({ error: "Missing order id." }, { status: 400 });
   }
 
   try {
-    let order =
-      (isXentriPayConfigured()
-        ? await syncOrderPaymentStatus(orderId)
-        : null) ||
-      (await prisma.order.findUnique({
-        where: { id: orderId },
-      }));
+    let synced = false;
+    let order = await prisma.order.findUnique({ where: { id: orderId } });
 
     if (!order) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    }
+
+    // Always sync unpaid orders with XentriPay so the success page stays realtime.
+    if (
+      isXentriPayConfigured() &&
+      (force || order.paymentStatus !== "paid")
+    ) {
+      const before = order.paymentStatus;
+      const syncedOrder = await syncOrderPaymentStatus(orderId);
+      if (syncedOrder) {
+        order = syncedOrder;
+        synced = syncedOrder.paymentStatus !== before || force;
+      }
     }
 
     const withItems = await prisma.order.findUnique({
@@ -70,6 +79,8 @@ export async function GET(request: Request) {
       office: withItems.officeJson,
       address: withItems.addressJson,
       items: withItems.items,
+      synced,
+      checkedAt: new Date().toISOString(),
     });
   } catch (error) {
     console.error("[payments/status]", error);
