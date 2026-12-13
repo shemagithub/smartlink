@@ -30,7 +30,7 @@ async function loadOrderReceiptItems(orderId: string) {
     name: item.productName,
     quantity: item.quantity,
     unitPrice: item.unitPrice,
-    note: item.productSlug ? `SKU: ${item.productSlug}` : undefined,
+    note: item.productSlug ? `${item.productName} · SKU: ${item.productSlug}` : undefined,
   }));
 }
 

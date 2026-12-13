@@ -102,7 +102,7 @@ function wrapHtml(input: {
   const cta =
     input.ctaLabel && input.ctaHref
       ? `<p style="margin:28px 0 8px;">
-           <a href="${input.ctaHref}" style="display:inline-block;background:#5b2d8e;color:#ffffff;text-decoration:none;padding:14px 22px;border-radius:999px;font-weight:700;font-size:14px;">
+           <a href="${input.ctaHref}" style="display:inline-block;background:#4c3e91;color:#ffffff;text-decoration:none;padding:14px 22px;border-radius:999px;font-weight:700;font-size:14px;">
              ${escapeHtml(input.ctaLabel)}
            </a>
          </p>`
@@ -312,36 +312,54 @@ export async function sendPaymentConfirmedEmail(input: {
   const company = await getStoreCompany();
   const receiptNumber = receiptNumberFromOrderId(input.orderId);
   const items = input.items || [];
-  const subject = `Payment confirmed · Receipt #${receiptNumber}`;
-  const text = `Hi ${input.name},\n\nPayment for order ${input.orderId} (${formatMoney(input.total)}) is confirmed.\nYour receipt PDF is attached (Receipt #${receiptNumber}).\n\n— ${company.name}`;
+  const subject = `Payment successful · Order ${input.orderId} · Receipt #${receiptNumber}`;
+  const text = `Hi ${input.name},
+
+Your payment was successful.
+
+Order: ${input.orderId}
+Receipt: #${receiptNumber}
+Amount paid: ${formatMoney(input.total)}
+
+Your SmartLink receipt PDF is attached to this email. Keep it for warranty and pickup/delivery.
+
+View status: ${siteUrl()}/checkout/success?order=${encodeURIComponent(input.orderId)}
+
+— ${company.name}
+${company.phones[0] || ""}`;
 
   const itemsHtml = items
     .map(
       (item) =>
         `<tr>
-          <td style="padding:8px 0;border-bottom:1px solid #f0ebf6;">${escapeHtml(item.name)} × ${item.quantity}</td>
-          <td style="padding:8px 0;border-bottom:1px solid #f0ebf6;text-align:right;font-weight:700;">${formatMoney(item.unitPrice * item.quantity)}</td>
+          <td style="padding:10px 0;border-bottom:1px solid #ece7f5;">
+            <div style="font-weight:700;color:#1f1630;">${escapeHtml(item.name)} × ${item.quantity}</div>
+            ${item.note ? `<div style="margin-top:4px;font-size:12px;color:#7a708f;">${escapeHtml(item.note)}</div>` : ""}
+          </td>
+          <td style="padding:10px 0;border-bottom:1px solid #ece7f5;text-align:right;font-weight:800;color:#4c3e91;white-space:nowrap;">${formatMoney(item.unitPrice * item.quantity)}</td>
         </tr>`,
     )
     .join("");
 
   const html = wrapHtml({
-    title: "Payment confirmed",
+    title: "Payment successful",
     eyebrow: `Receipt #${receiptNumber}`,
     companyName: company.name,
-    ctaLabel: "View order status",
+    ctaLabel: "View order confirmation",
     ctaHref: `${siteUrl()}/checkout/success?order=${encodeURIComponent(input.orderId)}`,
     body: `<p style="margin:0 0 14px;">Hi ${escapeHtml(input.name)},</p>
-      <p style="margin:0 0 16px;">We confirmed your payment for order <strong>${escapeHtml(input.orderId)}</strong>. Your official SmartLink receipt is attached as a PDF.</p>
+      <p style="margin:0 0 16px;"><strong>Your payment was successful.</strong> Order <strong>${escapeHtml(input.orderId)}</strong> is paid. Your official SmartLink receipt is attached as a PDF (Receipt #${escapeHtml(receiptNumber)}).</p>
       <div style="background:#f7f2fc;border:1px solid #e6d9f5;border-radius:14px;padding:16px;margin:0 0 16px;">
         <p style="margin:0;font-size:12px;color:#7a708f;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;">Amount paid</p>
-        <p style="margin:6px 0 0;font-size:26px;font-weight:800;color:#5b2d8e;">${formatMoney(input.total)}</p>
+        <p style="margin:6px 0 0;font-size:26px;font-weight:800;color:#4c3e91;">${formatMoney(input.total)}</p>
+        <p style="margin:8px 0 0;font-size:13px;color:#6b6280;">Order ${escapeHtml(input.orderId)} · Receipt #${escapeHtml(receiptNumber)}</p>
       </div>
       ${
         items.length
-          ? `<table width="100%" style="margin:0 0 12px;font-size:14px;border-collapse:collapse;">${itemsHtml}</table>`
+          ? `<table width="100%" style="margin:0 0 14px;font-size:14px;border-collapse:collapse;">${itemsHtml}</table>`
           : ""
       }
+      <p style="margin:0 0 8px;color:#6b6280;">Please keep the attached PDF for warranty claims and pickup/delivery.</p>
       <p style="margin:0;color:#6b6280;">We will email you again as your order moves to preparing, ready, and delivered.</p>`,
   });
 
@@ -358,6 +376,7 @@ export async function sendPaymentConfirmedEmail(input: {
       paymentMethod: input.paymentMethod || "online",
       paymentLabel: "Payment received in full",
       method: input.method || "delivery",
+      servedBy: company.name,
       items,
       subtotal: input.subtotal ?? input.total,
       shipping: input.shipping ?? 0,
@@ -375,5 +394,12 @@ export async function sendPaymentConfirmedEmail(input: {
     console.error("[mail] receipt pdf failed", error);
   }
 
-  return sendMail({ to: input.to, subject, html, text, attachments });
+  const result = await sendMail({ to: input.to, subject, html, text, attachments });
+  if (!attachments) {
+    console.error(
+      "[mail] payment confirmed email sent without PDF attachment for order",
+      input.orderId,
+    );
+  }
+  return result;
 }
