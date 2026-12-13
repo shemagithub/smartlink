@@ -588,10 +588,22 @@ export function CheckoutSuccessClient({
         {paid ? (
           <>
             <Link
-              href="/account/orders"
+              href={`/account/orders/${encodeURIComponent(orderId)}`}
               className="rounded-full bg-accent px-6 py-3 text-sm font-semibold text-white hover:bg-accent-hover"
             >
-              View my orders
+              Follow this order
+            </Link>
+            <Link
+              href="/account/orders"
+              className="rounded-full border border-border px-6 py-3 text-sm font-semibold text-brand"
+            >
+              All my orders
+            </Link>
+            <Link
+              href={`/track?order=${encodeURIComponent(orderId)}`}
+              className="rounded-full border border-border px-6 py-3 text-sm font-semibold text-brand"
+            >
+              Public tracker
             </Link>
             <Link
               href="/shop"

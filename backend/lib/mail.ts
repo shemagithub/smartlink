@@ -350,23 +350,46 @@ export async function sendOrderStatusEmail(input: {
   orderId: string;
   status: string;
   total: number;
+  method?: string;
+  phone?: string;
 }) {
   const company = await getStoreCompany();
-  const label = statusLabel(input.status);
-  const subject = `Order ${input.orderId} update: ${label}`;
-  const text = `Hi ${input.name},\n\nYour order ${input.orderId} is now: ${label}.\nTotal: ${formatMoney(input.total)}\n\nQuestions? Call ${company.phones[0]}.\n\n— ${company.name}`;
+  const { notificationCopy, fulfillmentLabel } = await import("@/lib/order-tracking");
+  const copy = notificationCopy({ status: input.status, method: input.method });
+  const label = fulfillmentLabel(input.status, input.method);
+  const trackUrl = `${siteUrl()}/account/orders/${encodeURIComponent(input.orderId)}`;
+  const publicTrack = `${siteUrl()}/track?order=${encodeURIComponent(input.orderId)}${
+    input.phone ? `&phone=${encodeURIComponent(input.phone)}` : ""
+  }`;
+  const subject = `${copy.title} · ${input.orderId}`;
+  const text = `Hi ${input.name},
+
+${copy.body}
+
+Order: ${input.orderId}
+Status: ${label}
+Total: ${formatMoney(input.total)}
+
+Track in your account: ${trackUrl}
+Or track with order number + phone: ${publicTrack}
+
+Questions? Call ${company.phones[0]}.
+
+— ${company.name}`;
   const html = wrapHtml({
-    title: "Order status update",
+    title: copy.title,
     eyebrow: `Order ${input.orderId}`,
     companyName: company.name,
-    ctaLabel: "View my orders",
-    ctaHref: `${siteUrl()}/account/orders`,
+    ctaLabel: "Track this order",
+    ctaHref: trackUrl,
     body: `<p style="margin:0 0 14px;">Hi ${escapeHtml(input.name)},</p>
-      <p style="margin:0 0 16px;">Your order status is now:</p>
+      <p style="margin:0 0 16px;">${escapeHtml(copy.body)}</p>
       <div style="display:inline-block;background:#f7f2fc;border:1px solid #e6d9f5;border-radius:999px;padding:10px 16px;font-weight:800;color:#5b2d8e;">
         ${escapeHtml(label)}
       </div>
       <p style="margin:18px 0 0;">Total: <strong>${formatMoney(input.total)}</strong></p>
+      <p style="margin:10px 0 0;color:#6b6280;">Fulfillment: <strong>${escapeHtml(input.method === "pickup" ? "Store pickup" : "Delivery")}</strong></p>
+      <p style="margin:10px 0 0;color:#6b6280;">Guest track link (order number + phone): <a href="${publicTrack}" style="color:#5b2d8e;text-decoration:none;">Open tracker</a></p>
       <p style="margin:10px 0 0;color:#6b6280;">Need help? Call ${escapeHtml(company.phones[0])}.</p>`,
   });
   return sendMail({ to: input.to, subject, html, text });
@@ -399,7 +422,8 @@ Amount paid: ${formatMoney(input.total)}
 
 Your SmartLink receipt PDF is attached to this email. Keep it for warranty and pickup/delivery.
 
-View status: ${siteUrl()}/checkout/success?order=${encodeURIComponent(input.orderId)}
+Track order: ${siteUrl()}/account/orders/${encodeURIComponent(input.orderId)}
+Guest track: ${siteUrl()}/track?order=${encodeURIComponent(input.orderId)}
 
 — ${company.name}
 ${company.phones[0] || ""}`;
@@ -421,10 +445,10 @@ ${company.phones[0] || ""}`;
     title: "Payment successful",
     eyebrow: `Receipt #${receiptNumber}`,
     companyName: company.name,
-    ctaLabel: "View order confirmation",
-    ctaHref: `${siteUrl()}/checkout/success?order=${encodeURIComponent(input.orderId)}`,
+    ctaLabel: "Track your order",
+    ctaHref: `${siteUrl()}/account/orders/${encodeURIComponent(input.orderId)}`,
     body: `<p style="margin:0 0 14px;">Hi ${escapeHtml(input.name)},</p>
-      <p style="margin:0 0 16px;"><strong>Your payment was successful.</strong> Order <strong>${escapeHtml(input.orderId)}</strong> is paid. Your official SmartLink receipt is attached as a PDF (Receipt #${escapeHtml(receiptNumber)}).</p>
+      <p style="margin:0 0 16px;"><strong>Your payment was successful.</strong> Order <strong>${escapeHtml(input.orderId)}</strong> is paid. Your official SmartLink receipt is attached as a PDF (Receipt #${escapeHtml(receiptNumber)}). We will email you again as it moves through preparing, ready, and delivered.</p>
       <div style="background:#f7f2fc;border:1px solid #e6d9f5;border-radius:14px;padding:16px;margin:0 0 16px;">
         <p style="margin:0;font-size:12px;color:#7a708f;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;">Amount paid</p>
         <p style="margin:6px 0 0;font-size:26px;font-weight:800;color:#4c3e91;">${formatMoney(input.total)}</p>

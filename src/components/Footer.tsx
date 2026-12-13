@@ -134,6 +134,9 @@ export function Footer({
             © 2026 {company.name}. {company.city}, {company.country}.
           </p>
           <div className="flex flex-wrap gap-x-5 gap-y-2 min-[420px]:justify-end">
+            <Link href="/track" className="hover:text-white">
+              Track order
+            </Link>
             <Link href="/shop" className="hover:text-white">
               Shop devices
             </Link>

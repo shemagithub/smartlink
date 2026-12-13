@@ -2,20 +2,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getAccountSnapshot } from "@backend/actions/customer";
+import { OrderProgress } from "@/components/orders/OrderProgress";
 import { formatPrice } from "@/data/products";
 import { cn } from "@/lib/utils";
+import { fulfillmentLabel, paymentTrackLabel } from "@/lib/order-tracking";
 
 function paymentBadge(status: string) {
   if (status === "paid") return "bg-emerald-50 text-emerald-700 border-emerald-200";
   if (status === "failed") return "bg-red-50 text-red-700 border-red-200";
   return "bg-amber-50 text-amber-800 border-amber-200";
-}
-
-function paymentLabel(status: string) {
-  if (status === "paid") return "Paid";
-  if (status === "failed") return "Failed";
-  if (status === "awaiting_payment") return "Awaiting payment";
-  return status.replace(/_/g, " ");
 }
 
 export default async function AccountOrdersPage() {
@@ -26,14 +21,22 @@ export default async function AccountOrdersPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <Link href="/account" className="text-sm font-semibold text-brand">
-          ← Back to account
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <Link href="/account" className="text-sm font-semibold text-brand">
+            ← Back to account
+          </Link>
+          <h1 className="mt-2 font-display text-3xl font-bold text-brand-deep">My orders</h1>
+          <p className="mt-1 text-sm text-muted">
+            Follow payment and delivery/pickup progress. You also get an email when status changes.
+          </p>
+        </div>
+        <Link
+          href="/track"
+          className="rounded-full border border-border px-4 py-2 text-sm font-semibold text-brand"
+        >
+          Track with order number
         </Link>
-        <h1 className="mt-2 font-display text-3xl font-bold text-brand-deep">My orders</h1>
-        <p className="mt-1 text-sm text-muted">
-          Every order placed while signed in, plus guest checkouts using your account email.
-        </p>
       </div>
 
       {orders.length === 0 ? (
@@ -72,12 +75,21 @@ export default async function AccountOrdersPage() {
                       paymentBadge(order.paymentStatus),
                     )}
                   >
-                    {paymentLabel(order.paymentStatus)}
+                    {paymentTrackLabel(order.paymentStatus)}
                   </span>
-                  <p className="mt-1 text-xs capitalize text-muted">
-                    Fulfillment: {order.status}
+                  <p className="mt-1 text-xs text-muted">
+                    {fulfillmentLabel(order.status, order.method)}
                   </p>
                 </div>
+              </div>
+
+              <div className="mt-4">
+                <OrderProgress
+                  paymentStatus={order.paymentStatus}
+                  status={order.status}
+                  method={order.method}
+                  compact
+                />
               </div>
 
               <ul className="mt-4 space-y-3 border-t border-border pt-4">
@@ -110,19 +122,25 @@ export default async function AccountOrdersPage() {
 
               <div className="mt-4 flex flex-wrap gap-3">
                 <Link
+                  href={`/account/orders/${encodeURIComponent(order.id)}`}
+                  className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white"
+                >
+                  Follow this order
+                </Link>
+                <Link
                   href={`/checkout/success?order=${encodeURIComponent(order.id)}`}
-                  className="text-sm font-semibold text-brand"
+                  className="text-sm font-semibold text-brand self-center"
                 >
                   {order.paymentStatus === "paid"
-                    ? "View confirmation / receipt"
+                    ? "View confirmation"
                     : order.paymentStatus === "awaiting_payment"
                       ? "Check payment status"
-                      : "View order details"}
+                      : "View payment details"}
                 </Link>
                 {order.items[0]?.productSlug ? (
                   <Link
                     href={`/product/${order.items[0].productSlug}`}
-                    className="text-sm font-semibold text-muted hover:text-brand"
+                    className="text-sm font-semibold text-muted hover:text-brand self-center"
                   >
                     Buy again
                   </Link>

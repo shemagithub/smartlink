@@ -137,14 +137,14 @@ export default async function AccountPage({
                 <div className="text-right">
                   <p className="font-semibold text-brand-deep">{formatPrice(order.total)}</p>
                   <Link
-                    href={`/checkout/success?order=${encodeURIComponent(order.id)}`}
+                    href={`/account/orders/${encodeURIComponent(order.id)}`}
                     className="text-xs font-semibold capitalize text-brand"
                   >
                     {order.paymentStatus === "paid"
-                      ? "Paid · view receipt"
+                      ? "Follow progress"
                       : order.paymentStatus === "awaiting_payment"
-                        ? "Awaiting payment · check status"
-                        : `${order.paymentStatus} · details`}
+                        ? "Awaiting payment · track"
+                        : "View order"}
                   </Link>
                 </div>
               </li>

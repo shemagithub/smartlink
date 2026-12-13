@@ -251,9 +251,13 @@ export async function updateOrderStatusAction(formData: FormData) {
   await requireAdmin();
   const id = String(formData.get("id") || "");
   const status = String(formData.get("status") || "pending");
-  const order = await prisma.order.update({ where: { id }, data: { status } });
+  const previous = await prisma.order.findUnique({ where: { id } });
+  if (!previous) return;
 
-  if (order.contactEmail) {
+  const order = await prisma.order.update({ where: { id }, data: { status } });
+  const statusChanged = previous.status !== order.status;
+
+  if (statusChanged && order.contactEmail) {
     try {
       const { sendOrderStatusEmail } = await import("@backend/lib/mail");
       await sendOrderStatusEmail({
@@ -262,6 +266,8 @@ export async function updateOrderStatusAction(formData: FormData) {
         orderId: order.id,
         status: order.status,
         total: order.total,
+        method: order.method,
+        phone: order.contactPhone,
       });
     } catch (error) {
       console.error("[updateOrderStatusAction] email failed", error);
@@ -270,6 +276,9 @@ export async function updateOrderStatusAction(formData: FormData) {
 
   revalidatePath("/admin/orders");
   revalidatePath(`/admin/orders/${id}`);
+  revalidatePath("/account/orders");
+  revalidatePath(`/account/orders/${id}`);
+  revalidatePath("/track");
 }
 
 export async function savePickupOfficeAction(formData: FormData) {
