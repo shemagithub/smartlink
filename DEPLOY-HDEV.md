@@ -20,6 +20,7 @@ Open **Environment** and paste every line from your production env (also kept lo
 - `NODE_ENV=production`
 - `UPLOAD_DIR=/home/backend-2/shared/uploads` (keeps logos/images across deploys)
 - Admin, SMTP, XentriPay (`XENTRIPAY_API_KEY`, `XENTRIPAY_API_BASE`, `XENTRIPAY_WEBHOOK_SECRET`, …)
+- SMTP on the node: `SMTP_HOST=localhost` (same-server mail). Newsletter subscribe + paid receipts use this.
 
 **Critical — Build time vs runtime (HDEV checkbox):**
 
