@@ -45,13 +45,27 @@ async function getTransporter() {
     port === 465 ||
     process.env.SMTP_SECURE === "1";
 
+  const host = process.env.SMTP_HOST!.trim();
   return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
+    host,
     port,
     secure,
     auth: {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
+    },
+    connectionTimeout: 20_000,
+    greetingTimeout: 20_000,
+    socketTimeout: 30_000,
+    tls: {
+      // Localhost SMTP still presents the server hostname on the cert.
+      servername:
+        process.env.SMTP_TLS_SERVERNAME?.trim() ||
+        (host === "localhost" || host === "127.0.0.1"
+          ? "node1.hdevtech.cloud"
+          : host),
+      minVersion: "TLSv1.2",
+      rejectUnauthorized: process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== "false",
     },
   });
 }
@@ -170,19 +184,74 @@ export async function sendMail(payload: MailPayload) {
     return { ok: true as const, mode: "dev-log" as const };
   }
 
-  await transporter.sendMail({
-    from,
-    to: payload.to,
-    subject: payload.subject,
-    text: payload.text,
-    html: payload.html,
-    attachments: payload.attachments?.map((file) => ({
-      filename: file.filename,
-      content: file.content,
-      contentType: file.contentType || "application/pdf",
-    })),
+  try {
+    const info = await transporter.sendMail({
+      from,
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.text,
+      html: payload.html,
+      attachments: payload.attachments?.map((file) => ({
+        filename: file.filename,
+        content: file.content,
+        contentType: file.contentType || "application/pdf",
+      })),
+    });
+    return {
+      ok: true as const,
+      mode: "smtp" as const,
+      messageId: info.messageId,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "SMTP send failed.";
+    console.error("[mail:smtp]", message, { to: payload.to, subject: payload.subject });
+    return { ok: false as const, mode: "smtp-error" as const, error: message };
+  }
+}
+
+export async function sendSubscribeWelcomeEmail(input: { to: string }) {
+  const company = await getStoreCompany();
+  const brand = company.shortName || company.name;
+  const subject = `You're subscribed to ${brand} deal alerts`;
+  const text = `Thanks for subscribing to ${company.name}.\n\nYou'll get email alerts for new phones, laptops, accessories, and special offers.\n\nShop now: ${siteUrl()}/shop\n\n— ${company.name}\n${company.phones[0] || ""}`;
+  const html = wrapHtml({
+    title: "You're on the list",
+    eyebrow: "Deal alerts",
+    companyName: company.name,
+    ctaLabel: "Browse devices",
+    ctaHref: `${siteUrl()}/shop`,
+    body: `<p style="margin:0 0 14px;">Thanks for subscribing.</p>
+      <p style="margin:0 0 16px;">We'll email you clear updates when new phones, laptops, accessories, and special offers land at <strong>${escapeHtml(company.name)}</strong>.</p>
+      <p style="margin:0;color:#6b6280;">You can shop anytime at <a href="${siteUrl()}" style="color:#5b2d8e;text-decoration:none;">${escapeHtml(siteUrl().replace(/^https?:\/\//, ""))}</a>. Questions? Call ${escapeHtml(company.phones[0] || "our store")}.</p>`,
   });
-  return { ok: true as const, mode: "smtp" as const };
+  return sendMail({ to: input.to, subject, html, text });
+}
+
+export async function sendSubscribeAdminAlert(input: { email: string; isNew: boolean }) {
+  const company = await getStoreCompany();
+  const to =
+    process.env.ADMIN_EMAIL?.trim() ||
+    company.email?.trim() ||
+    process.env.SMTP_USER?.trim();
+  if (!to) return { ok: false as const, mode: "unconfigured" as const, error: "No admin email." };
+
+  const subject = input.isNew
+    ? `New newsletter subscriber: ${input.email}`
+    : `Subscriber re-activated: ${input.email}`;
+  const text = `${input.isNew ? "New" : "Returning"} subscriber: ${input.email}\nStore: ${company.name}\nTime: ${new Date().toISOString()}`;
+  const html = wrapHtml({
+    title: input.isNew ? "New subscriber" : "Subscriber re-activated",
+    eyebrow: "Newsletter",
+    companyName: company.name,
+    ctaLabel: "Open subscribers",
+    ctaHref: `${siteUrl()}/admin/subscribers`,
+    body: `<p style="margin:0 0 14px;">Someone ${input.isNew ? "just subscribed" : "re-subscribed"} to deal alerts.</p>
+      <div style="background:#f7f2fc;border:1px solid #e6d9f5;border-radius:14px;padding:16px;margin:0 0 8px;">
+        <p style="margin:0;font-size:12px;color:#7a708f;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;">Email</p>
+        <p style="margin:6px 0 0;font-size:18px;font-weight:800;color:#4c3e91;">${escapeHtml(input.email)}</p>
+      </div>`,
+  });
+  return sendMail({ to, subject, html, text });
 }
 
 export async function sendVerificationCodeEmail(input: {

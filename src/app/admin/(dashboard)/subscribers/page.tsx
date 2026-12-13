@@ -10,7 +10,7 @@ export default async function AdminSubscribersPage() {
     <div>
       <AdminPageHeader
         title="Subscribers"
-        subtitle="Emails collected from the footer newsletter."
+        subtitle={`${subscribers.length} email${subscribers.length === 1 ? "" : "s"} from the footer newsletter. New signups get a confirmation email.`}
       />
 
       <AdminCard className="overflow-hidden p-0">
@@ -21,6 +21,7 @@ export default async function AdminSubscribersPage() {
             <thead className="border-b border-white/8 bg-white/[0.02] text-xs uppercase tracking-wide text-white/40">
               <tr>
                 <th className="px-4 py-3 font-semibold">Email</th>
+                <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">Joined</th>
                 <th className="px-4 py-3 font-semibold">Actions</th>
               </tr>
@@ -29,6 +30,17 @@ export default async function AdminSubscribersPage() {
               {subscribers.map((subscriber) => (
                 <tr key={subscriber.id} className="border-b border-white/6 hover:bg-white/[0.02]">
                   <td className="px-4 py-3 font-medium text-white">{subscriber.email}</td>
+                  <td className="px-4 py-3">
+                    <span
+                      className={
+                        subscriber.active
+                          ? "rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300"
+                          : "rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold text-white/45"
+                      }
+                    >
+                      {subscriber.active ? "Active" : "Inactive"}
+                    </span>
+                  </td>
                   <td className="px-4 py-3 text-white/40">{formatDate(subscriber.createdAt)}</td>
                   <td className="px-4 py-3">
                     <form action={deleteSubscriberAction}>

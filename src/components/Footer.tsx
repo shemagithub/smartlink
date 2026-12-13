@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import type { Category } from "@/data/products";
 import type { StoreCompany } from "@backend/lib/mappers";
+import { NewsletterSubscribe } from "@/components/NewsletterSubscribe";
 
 function whatsappHref(phone: string) {
   return `https://wa.me/${phone.replace(/\D/g, "")}`;
@@ -115,25 +117,16 @@ export function Footer({
               New phones, laptops, and accessory offers — sent to your email.
             </p>
           </div>
-          <form className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-[1fr_auto]" action="/api/subscribe" method="post">
-            <label htmlFor="newsletter-email" className="sr-only">
-              Email address
-            </label>
-            <input
-              id="newsletter-email"
-              name="email"
-              type="email"
-              required
-              placeholder="Your email"
-              className="w-full rounded-xl border border-white/20 bg-white/5 px-4 py-3 text-sm text-white outline-none placeholder:text-white/40 focus:border-white/50 min-[380px]:rounded-none"
-            />
-            <button
-              type="submit"
-              className="shrink-0 rounded-xl bg-white px-5 py-3 text-sm font-semibold text-brand-deep transition hover:bg-brand-soft min-[380px]:rounded-none"
-            >
-              Subscribe
-            </button>
-          </form>
+          <Suspense
+            fallback={
+              <div className="grid grid-cols-1 gap-2 min-[380px]:grid-cols-[1fr_auto]">
+                <div className="h-12 rounded-xl border border-white/20 bg-white/5 min-[380px]:rounded-none" />
+                <div className="h-12 rounded-xl bg-white/80 min-[380px]:rounded-none" />
+              </div>
+            }
+          >
+            <NewsletterSubscribe />
+          </Suspense>
         </div>
 
         <div className="grid grid-cols-1 gap-4 pt-6 text-sm text-white/55 min-[420px]:grid-cols-2 min-[420px]:items-center">
