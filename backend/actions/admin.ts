@@ -356,6 +356,8 @@ export async function saveSettingsAction(formData: FormData) {
     bannerTitle: String(formData.get("bannerTitle") || ""),
     bannerHint: String(formData.get("bannerHint") || ""),
     footerAbout: String(formData.get("footerAbout") || ""),
+    whatsappUrl: String(formData.get("whatsappUrl") || "").trim(),
+    instagramUrl: String(formData.get("instagramUrl") || "").trim(),
     services: String(formData.get("services") || ""),
     seoTitle: String(formData.get("seoTitle") || ""),
     seoDescription: String(formData.get("seoDescription") || ""),

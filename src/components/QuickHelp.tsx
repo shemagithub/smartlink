@@ -8,9 +8,15 @@ import { useLocale } from "@/components/LocaleProvider";
 import type { StoreCompany } from "@backend/lib/mappers";
 import { cn } from "@/lib/utils";
 
-function whatsappLink(phone: string, message: string) {
-  const digits = phone.replace(/\D/g, "");
-  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+function whatsappLink(baseUrlOrPhone: string, message: string) {
+  const base = baseUrlOrPhone.trim();
+  const withText = (url: string) => {
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}text=${encodeURIComponent(message)}`;
+  };
+  if (/^https?:\/\//i.test(base)) return withText(base);
+  const digits = base.replace(/\D/g, "");
+  return withText(`https://wa.me/${digits}`);
 }
 
 function ChatBotIcon({ className = "h-6 w-6" }: { className?: string }) {
@@ -107,7 +113,7 @@ export function QuickHelp({
               iPhone installment chatbot
             </Link>
             <a
-              href={whatsappLink(company.phones[0], message)}
+              href={whatsappLink(company.whatsappUrl || company.phones[0], message)}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-full bg-[#25D366] px-3 py-2 text-center text-xs font-semibold text-white"

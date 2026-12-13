@@ -9,6 +9,7 @@ import { useCart } from "@/components/CartProvider";
 import { useCustomer } from "@/components/CustomerProvider";
 import { useLocale } from "@/components/LocaleProvider";
 import { SearchBar } from "@/components/SearchBar";
+import { SocialLinks } from "@/components/SocialLinks";
 import {
   AccessoriesIcon,
   CartIcon,
@@ -435,6 +436,13 @@ export function Header({
                 >
                   {company.phones[1]}
                 </a>
+                <div className="mt-3">
+                  <SocialLinks
+                    whatsappUrl={company.whatsappUrl}
+                    instagramUrl={company.instagramUrl}
+                    tone="light"
+                  />
+                </div>
               </div>
             </div>
           </div>

@@ -4,10 +4,7 @@ import Link from "next/link";
 import type { Category } from "@/data/products";
 import type { StoreCompany } from "@backend/lib/mappers";
 import { NewsletterSubscribe } from "@/components/NewsletterSubscribe";
-
-function whatsappHref(phone: string) {
-  return `https://wa.me/${phone.replace(/\D/g, "")}`;
-}
+import { SocialLinks } from "@/components/SocialLinks";
 
 export function Footer({
   company,
@@ -43,6 +40,12 @@ export function Footer({
             <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/70 sm:mt-4">
               {company.footerAbout}
             </p>
+            <SocialLinks
+              whatsappUrl={company.whatsappUrl}
+              instagramUrl={company.instagramUrl}
+              className="mt-4 sm:mt-5"
+              tone="dark"
+            />
             <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm sm:mt-5">
               {company.services.map((service) => (
                 <Link
@@ -81,14 +84,26 @@ export function Footer({
                 >
                   {company.phones[1]}
                 </a>
-                <a
-                  href={whatsappHref(company.phones[0])}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-2 inline-flex text-white/80 underline-offset-4 hover:text-white hover:underline sm:mt-3"
-                >
-                  Chat on WhatsApp
-                </a>
+                {company.whatsappUrl ? (
+                  <a
+                    href={company.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-2 inline-flex text-white/80 underline-offset-4 hover:text-white hover:underline sm:mt-3"
+                  >
+                    Chat on WhatsApp
+                  </a>
+                ) : null}
+                {company.instagramUrl ? (
+                  <a
+                    href={company.instagramUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block text-white/80 underline-offset-4 hover:text-white hover:underline"
+                  >
+                    Follow on Instagram
+                  </a>
+                ) : null}
               </div>
             </div>
 

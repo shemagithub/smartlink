@@ -105,6 +105,8 @@ export type StoreCompany = {
   bannerTitle: string;
   bannerHint: string;
   footerAbout: string;
+  whatsappUrl: string;
+  instagramUrl: string;
   seoTitle: string;
   seoDescription: string;
   heroEyebrow: string;
@@ -125,6 +127,32 @@ export type StoreCompany = {
 };
 
 const defaultLogo = "/smartlink-logo.png";
+
+function normalizeWhatsappUrl(raw?: string | null, fallbackPhone?: string) {
+  const value = (raw || "").trim();
+  if (value) {
+    if (/^https?:\/\//i.test(value)) return value;
+    if (value.startsWith("wa.me/") || value.startsWith("api.whatsapp.com/")) {
+      return `https://${value}`;
+    }
+    const digits = value.replace(/\D/g, "");
+    if (digits.length >= 9) return `https://wa.me/${digits}`;
+  }
+  const phoneDigits = (fallbackPhone || "").replace(/\D/g, "");
+  return phoneDigits.length >= 9 ? `https://wa.me/${phoneDigits}` : "";
+}
+
+function normalizeInstagramUrl(raw?: string | null) {
+  const value = (raw || "").trim();
+  if (!value) return "";
+  if (/^https?:\/\//i.test(value)) return value;
+  if (value.startsWith("instagram.com/") || value.startsWith("www.instagram.com/")) {
+    return `https://${value}`;
+  }
+  const handle = value.replace(/^@/, "");
+  if (/^[A-Za-z0-9._]+$/.test(handle)) return `https://instagram.com/${handle}`;
+  return value;
+}
 
 export function mapStoreSetting(setting: {
   name: string;
@@ -148,6 +176,8 @@ export function mapStoreSetting(setting: {
   bannerTitle?: string | null;
   bannerHint?: string | null;
   footerAbout?: string | null;
+  whatsappUrl?: string | null;
+  instagramUrl?: string | null;
   services?: string | null;
   seoTitle?: string | null;
   seoDescription?: string | null;
@@ -201,6 +231,8 @@ export function mapStoreSetting(setting: {
     footerAbout:
       setting.footerAbout ||
       `${setting.name} — phones, laptops, and accessories in Kigali. Visit us near Makuza Plaza or shop online in RWF.`,
+    whatsappUrl: normalizeWhatsappUrl(setting.whatsappUrl, setting.phone1),
+    instagramUrl: normalizeInstagramUrl(setting.instagramUrl),
     seoTitle: setting.seoTitle || "Phones, Laptops & Accessories",
     seoDescription:
       setting.seoDescription ||

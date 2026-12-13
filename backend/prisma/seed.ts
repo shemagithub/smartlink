@@ -45,6 +45,8 @@ async function main() {
     bannerTitle: "International shopping",
     bannerHint: "Same-day / next-day options in Kigali",
     footerAbout: `${company.name} — phones, laptops, and accessories in Kigali. Visit us near Makuza Plaza or shop online in RWF.`,
+    whatsappUrl: `https://wa.me/${company.phones[0].replace(/\D/g, "")}`,
+    instagramUrl: "",
     services: company.services.join(", "),
     seoTitle: "Phones, Laptops & Accessories",
     seoDescription: `${company.name} in ${company.location}. Shop phones, laptops, and accessories in Rwanda and East Africa.`,

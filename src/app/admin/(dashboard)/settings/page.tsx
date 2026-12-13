@@ -174,6 +174,28 @@ export default async function AdminSettingsPage() {
         </AdminCard>
 
         <AdminCard>
+          <h2 className="font-display text-lg font-bold text-white">Social media</h2>
+          <p className="mt-1 text-sm text-white/45">
+            These links show as WhatsApp and Instagram icons on the storefront footer. Leave WhatsApp
+            blank to use Phone 1 automatically.
+          </p>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <Field
+              label="WhatsApp link or number"
+              name="whatsappUrl"
+              defaultValue={settings?.whatsappUrl || ""}
+              placeholder="https://wa.me/250781111371 or 0781111371"
+            />
+            <Field
+              label="Instagram profile"
+              name="instagramUrl"
+              defaultValue={settings?.instagramUrl || ""}
+              placeholder="https://instagram.com/smartlink or @smartlink"
+            />
+          </div>
+        </AdminCard>
+
+        <AdminCard>
           <h2 className="font-display text-lg font-bold text-white">Homepage hero</h2>
           <p className="mt-1 text-sm text-white/45">
             Edit landing hero copy, buttons, badge, and collage images in the dedicated Hero page.

@@ -80,6 +80,7 @@ export function jsonLdScript(data: Record<string, unknown> | Record<string, unkn
 
 export function buildOrganizationSchema(company: StoreCompany) {
   const logo = absoluteAssetUrl(company.logoUrl);
+  const sameAs = [company.whatsappUrl, company.instagramUrl].filter(Boolean);
   return {
     "@type": "Organization",
     "@id": `${getSiteUrl()}/#organization`,
@@ -92,12 +93,13 @@ export function buildOrganizationSchema(company: StoreCompany) {
     },
     email: company.email,
     telephone: company.phones[0],
-    sameAs: [] as string[],
+    sameAs,
   };
 }
 
 export function buildLocalBusinessSchema(company: StoreCompany) {
   const logo = absoluteAssetUrl(company.logoUrl);
+  const sameAs = [company.whatsappUrl, company.instagramUrl].filter(Boolean);
   return {
     "@type": ["ElectronicsStore", "LocalBusiness"],
     "@id": `${getSiteUrl()}/#localbusiness`,
@@ -109,6 +111,7 @@ export function buildLocalBusinessSchema(company: StoreCompany) {
     image: [logo],
     email: company.email,
     telephone: company.phones[0],
+    sameAs,
     priceRange: "RWF",
     currenciesAccepted: "RWF",
     paymentAccepted: "Mobile Money, Card, Cash",

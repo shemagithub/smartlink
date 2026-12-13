@@ -273,6 +273,8 @@ model StoreSetting {
   bannerTitle         String   @default("International shopping") @db.VarChar(255)
   bannerHint          String   @default("Same-day / next-day options in Kigali") @db.VarChar(500)
   footerAbout         String   @default("Phones, laptops, and accessories in Kigali. Visit us near Makuza Plaza or shop online in RWF.") @db.VarChar(1000)
+  whatsappUrl         String   @default("") @db.VarChar(500)
+  instagramUrl        String   @default("") @db.VarChar(500)
   services            String   @default("Phones, Laptops, Accessories") @db.VarChar(500)
   seoTitle            String   @default("Phones, Laptops & Accessories") @db.VarChar(255)
   seoDescription      String   @default("Shop phones, laptops, and accessories in Rwanda and East Africa.") @db.VarChar(1000)
