@@ -77,15 +77,21 @@ export function TrackOrderClient() {
       setPhone(presetPhone);
       void lookup(presetOrder, presetPhone);
     }
-  }, [searchParams]);
+    // Initial hydrate from URL only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
-    if (!order || order.paymentStatus === "paid" || order.paymentStatus === "failed") return;
+    if (!order?.id) return;
+    if (order.paymentStatus === "paid" || order.paymentStatus === "failed") return;
+    const trackedId = order.id;
+    const trackedPhone = phone;
     const timer = window.setInterval(() => {
-      void lookup(order.id, phone);
+      void lookup(trackedId, trackedPhone);
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [order, phone]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order?.id, order?.paymentStatus, phone]);
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
