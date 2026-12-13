@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatPrice } from "@/data/products";
 import { useCart } from "@/components/CartProvider";
+import { CheckoutSuccessSkeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/utils";
 
 type OrderItem = {
@@ -344,6 +345,10 @@ export function CheckoutSuccessClient({
     );
   }
 
+  if (loading && !live) {
+    return <CheckoutSuccessSkeleton />;
+  }
+
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 sm:py-14">
       <div className="text-center">
@@ -451,10 +456,6 @@ export function CheckoutSuccessClient({
 
         {error && !live ? (
           <p className="mt-5 text-sm font-medium text-red-600">{error}</p>
-        ) : null}
-
-        {loading && !live ? (
-          <p className="mt-5 text-sm text-muted">Loading order details…</p>
         ) : null}
 
         <div className="mt-5 grid gap-2 sm:grid-cols-2">

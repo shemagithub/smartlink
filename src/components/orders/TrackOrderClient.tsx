@@ -6,6 +6,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatPrice } from "@/data/products";
 import { OrderProgress } from "@/components/orders/OrderProgress";
+import { OrderTrackSkeleton } from "@/components/ui/Skeleton";
 
 type TrackedOrder = {
   id: string;
@@ -148,6 +149,8 @@ export function TrackOrderClient() {
         </button>
         {error ? <p className="text-sm font-medium text-red-600">{error}</p> : null}
       </form>
+
+      {loading && !order ? <OrderTrackSkeleton /> : null}
 
       {order ? (
         <div className="space-y-4 rounded-2xl border border-border bg-surface p-4 sm:p-5">

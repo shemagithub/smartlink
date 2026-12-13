@@ -475,7 +475,7 @@ export default function CheckoutPage() {
   if (!ready) {
     return (
       <div className="sl-width py-16 text-center text-muted">
-        Loading checkout...
+        Preparing checkout…
       </div>
     );
   }
